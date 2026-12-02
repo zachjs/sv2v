@@ -80,6 +80,7 @@ import Data.Functor ((<&>))
 import Data.List (findIndices, intercalate, isPrefixOf, partition)
 import Data.Maybe (isNothing)
 import qualified Data.Map.Strict as Map
+import qualified Data.Text as T
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
@@ -100,7 +101,14 @@ data Access = Access
     , accessIndex :: Expr
     } deriving (Eq, Show)
 
-type Mapping a = Map.Map Identifier (Entry a)
+-- Scope mappings are keyed by packed identifiers: comparing contiguous text is
+-- much cheaper than chasing lists of characters, and this is the hot path
+type Key = T.Text
+
+toKey :: Identifier -> Key
+toKey = T.pack
+
+type Mapping a = Map.Map Key (Entry a)
 
 data Entry a = Entry
     { eElement :: Maybe a
@@ -119,6 +127,7 @@ data Scopes a = Scopes
 
 extractMapping :: Scopes a -> Map.Map Identifier a
 extractMapping =
+    Map.mapKeys T.unpack .
     Map.mapMaybe eElement .
     eMapping . snd .
     Map.findMin . sMapping
@@ -131,9 +140,9 @@ embedScopes func x = do
 setScope :: [Tier] -> Entry a -> Mapping a -> Mapping a
 setScope [] _ = error "setScope invariant violated"
 setScope [Tier name _] newEntry =
-    Map.insert name newEntry
+    Map.insert (toKey name) newEntry
 setScope (Tier name _ : tiers) newEntry =
-    Map.adjust adjustment name
+    Map.adjust adjustment (toKey name)
     where
         adjustment entry =
             entry { eMapping = setScope tiers newEntry (eMapping entry) }
@@ -292,14 +301,14 @@ type Replacements = Map.Map Identifier Expr
 directResolve :: Mapping a -> [Access] -> Maybe (Replacements, a)
 directResolve _ [] = Nothing
 directResolve mapping [Access x Nil] = do
-    Entry maybeElement _ _ <- Map.lookup x mapping
+    Entry maybeElement _ _ <- Map.lookup (toKey x) mapping
     fmap (Map.empty, ) maybeElement
 directResolve _ [_] = Nothing
 directResolve mapping (Access x Nil : rest) = do
-    Entry _ "" subMapping <- Map.lookup x mapping
+    Entry _ "" subMapping <- Map.lookup (toKey x) mapping
     directResolve subMapping rest
 directResolve mapping (Access x e : rest) = do
-    Entry _ index@(_ : _) subMapping <- Map.lookup x mapping
+    Entry _ index@(_ : _) subMapping <- Map.lookup (toKey x) mapping
     (replacements, element) <- directResolve subMapping rest
     let replacements' = Map.insert index e replacements
     Just (replacements', element)
@@ -310,7 +319,7 @@ resolveInScope mapping [] accesses = do
     (replacements, element) <- directResolve mapping accesses
     Just (accesses, replacements, element)
 resolveInScope mapping (Tier x y : rest) accesses = do
-    Entry _ _ subMapping <- Map.lookup x mapping
+    Entry _ _ subMapping <- Map.lookup (toKey x) mapping
     let deep = resolveInScope subMapping rest accesses
     let side = resolveInScope subMapping [] accesses
     let chosen = if isNothing deep then side else deep
