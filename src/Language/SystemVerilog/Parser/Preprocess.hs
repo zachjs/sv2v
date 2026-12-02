@@ -1,4 +1,4 @@
-{-# LANGUAGE MagicHash #-}
+{-# LANGUAGE MagicHash, BangPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -61,7 +61,8 @@ samePosition (Position f1 l1 c1) (Position f2 l2 c2) =
 flushOut :: Out -> Out
 flushOut out@(Out done _ start rev)
     | null rev = out
-    | otherwise = Out ((start, T.pack $ reverse rev) : done) noPosition noPosition []
+    | otherwise = txt `seq` Out ((start, txt) : done) noPosition noPosition []
+    where txt = T.pack $ reverse rev
 
 pushOut :: Char -> Position -> Out -> Out
 pushOut c p out =
@@ -82,8 +83,8 @@ type PPS = StateT PP (ExceptT String IO)
 
 data PP = PP
     { ppInput        :: String -- current input string
-    , ppOutput       :: Out -- preprocessor output
-    , ppPosition     :: Position -- current file position
+    , ppOutput       :: {-# NOUNPACK #-} !Out -- preprocessor output
+    , ppPosition     :: {-# NOUNPACK #-} !Position -- current file position
     , ppFilePath     :: FilePath -- currently active filename
     , ppEnv          :: Env -- active macro definitions
     , ppCondStack    :: [Level] -- if-else cascade state
@@ -987,7 +988,9 @@ advancePosition _ = do
 
 -- advances position for multiple characters
 advancePositions :: String -> PPS ()
-advancePositions = mapM_ advancePosition
+advancePositions str = do
+    pos <- getPosition
+    setPosition $! foldl' advance pos str
 
 -- update the given position based on the movement of the given character
 advance :: Position -> Char -> Position
@@ -1006,12 +1009,22 @@ pushChar c p = do
 pushChars :: String -> Position -> PPS ()
 pushChars s p = mapM_ (flip pushChar p) s
 
+-- the offset of the first occurrence of the pattern in the string, if any
+findPattern :: String -> String -> Maybe Int
+findPattern pat = go 0
+    where
+        go :: Int -> String -> Maybe Int
+        go !i str@(_ : rest)
+            | pat `isPrefixOf` str = Just i
+            | otherwise = go (i + 1) rest
+        go _ [] = Nothing
+
 -- search for a pattern in the input and remove remove characters up to and
 -- including the first occurrence of the pattern
 removeThrough :: String -> PPS ()
 removeThrough pat = do
     str <- getInput
-    case findIndex (isPrefixOf pat) (tails str) of
+    case findPattern pat str of
         Nothing ->
             if pat == "\n"
                 then setInput ""
