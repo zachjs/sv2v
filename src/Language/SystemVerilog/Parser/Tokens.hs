@@ -18,7 +18,7 @@ pattern TokenEOF :: Token
 pattern TokenEOF = Token Unknown "" (Position "" 0 0)
 
 data Position
-    = Position String Int Int
+    = Position !String !Int !Int
 
 instance Show Position where
     show (Position f l c) = printf "%s:%d:%d" f l c
