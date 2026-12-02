@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -33,6 +35,7 @@ import qualified Data.Set as Set
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 type Ports = Map.Map Identifier [(Identifier, Direction)]
 type Location = [Identifier]
@@ -114,7 +117,7 @@ rewriteModuleItem ports scopes =
                 decl = Net Local TWire DefaultStrength t x [] Nil
                 t = Implicit Unspecified [r]
                 r = (DimsFn FnBits $ Right $ lhsToExpr lhs, RawNum 1)
-                x = "sv2v_tmp_" ++ shortHash (lhs, expr)
+                x = packId "sv2v_tmp_" <> packId (shortHash (lhs, expr))
         -- rewrite port bindings to use temporary nets where necessary
         fixModuleItem (Instance moduleName params instanceName rs bindings) =
             if null newItems
@@ -136,7 +139,7 @@ rewriteModuleItem ports scopes =
                         outputBound = portDir == Just Output
                         usesReg = Just True == fmap isReg (exprToLHS expr)
                         portDir = maybeModulePorts >>= lookup portName
-                        tmp = "sv2v_tmp_" ++ instanceName ++ "_" ++ portName
+                        tmp = packId "sv2v_tmp_" <> instanceName <> packId "_" <> portName
                         tmpExpr = Ident tmp
                         decl = Net Local TWire DefaultStrength t tmp [] Nil
                         t = Implicit Unspecified [r]
@@ -202,7 +205,7 @@ traverseStmtM (Asgn op Just{} lhs expr) =
     -- ignore the timing LHSs
     traverseStmtM $ Asgn op Nothing lhs expr
 traverseStmtM stmt@(Subroutine (Ident f) (Args (_ : Ident x : _) []))
-    | f == "$readmemh" || f == "$readmemb" =
+    | f == packId "$readmemh" || f == packId "$readmemb" =
         collectLHSM (LHSIdent x) >> return stmt
 traverseStmtM (Subroutine fn (Args args [])) = do
     fn' <- traverseExprM fn
@@ -227,7 +230,7 @@ traverseCall fn = zipWithM (traverseCallArg fn) [0..]
 -- a reg rather than a wire
 traverseCallArg :: Expr -> Int -> Expr -> ST Expr
 traverseCallArg fn idx arg = do
-    details <- lookupElemM $ Dot fn (show idx)
+    details <- lookupElemM $ Dot fn (packId $ show idx)
     case (details, exprToLHS arg) of
         (Just (_, _, (Output, _)), Just lhs) -> collectLHSM lhs
         _ -> return ()

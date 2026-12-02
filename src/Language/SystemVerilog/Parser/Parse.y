@@ -557,7 +557,7 @@ Packing :: { Packing }
 
 Part(begin, end) :: { Description }
   : AttributeInstances          begin PartHeader ModuleItems end StrTag {% $3 $1 False $2 $4 $6 }
-  | AttributeInstances "extern" begin PartHeader                        {% $4 $1 True  $3 [] "" }
+  | AttributeInstances "extern" begin PartHeader                        {% $4 $1 True  $3 [] EmptyId }
 
 PartHeader :: { [Attr] -> Bool -> PartKW -> [ModuleItem] -> Identifier -> ParseState Description }
   : Lifetime Identifier PackageImportDeclarations Params PortDecls ";"
@@ -574,7 +574,7 @@ PackageDeclaration :: { Description }
   | "class" Lifetime Identifier PIParams ";" ClassItems   endclass   StrTag {% checkTag $3 $8 $ Class $2 $3 $4 $6 }
 
 StrTag :: { Identifier }
-  : {- empty -}    { "" }
+  : {- empty -}    { EmptyId }
   | ":" Identifier { $2 }
 
 PackageImportDeclarations :: { [ModuleItem] }
@@ -618,9 +618,9 @@ ModportSimplePort :: { (Identifier, Expr) }
 Identifier :: { Identifier }
   : IdentifierP { snd $1 }
 IdentifierP :: { (Position, Identifier) }
-  : simpleIdentifier  { withPos $1 $ tokenString $1 }
-  | escapedIdentifier { withPos $1 $ tokenString $1 }
-  | systemIdentifier  { withPos $1 $ tokenString $1 }
+  : simpleIdentifier  { withPos $1 $ packId $ tokenString $1 }
+  | escapedIdentifier { withPos $1 $ packId $ tokenString $1 }
+  | systemIdentifier  { withPos $1 $ packId $ tokenString $1 }
 
 Identifiers :: { [Identifier] }
   :                 Identifier { [$1] }
@@ -678,7 +678,7 @@ ModuleDeclTokens(delim) :: { [DeclToken] }
   | GenericInterfaceDecl   ModuleDeclTokens(delim) { $1 ++ $2}
   | GenericInterfaceDecl            DTDelim(delim) { $1 ++ [$2] }
 GenericInterfaceDecl :: { [DeclToken] }
-  : "interface" IdentifierP { [DTType (tokenPosition $1) (\Unspecified -> InterfaceT "" ""), uncurry DTIdent $2] }
+  : "interface" IdentifierP { [DTType (tokenPosition $1) (\Unspecified -> InterfaceT EmptyId EmptyId), uncurry DTIdent $2] }
 
 ParamDeclTokens(delim) :: { [DeclToken] }
   : DeclTokensBase(ParamDeclTokens(delim), delim) { $1 }
@@ -754,11 +754,11 @@ ImmediateAssertionStatement :: { Assertion }
 
 DeferredImmediateAssertionItem :: { AssertionItem }
   : Identifier ":" DeferredImmediateAssertionStatement { MIAssertion $1 $3 }
-  |                DeferredImmediateAssertionStatement { MIAssertion "" $1 }
+  |                DeferredImmediateAssertionStatement { MIAssertion EmptyId $1 }
 
 ConcurrentAssertionItem :: { AssertionItem }
   : Identifier ":" ConcurrentAssertionStatement { MIAssertion $1 $3 }
-  |                ConcurrentAssertionStatement { MIAssertion "" $1 }
+  |                ConcurrentAssertionStatement { MIAssertion EmptyId $1 }
 
 ConcurrentAssertionStatement :: { Assertion }
   : "assert" "property" "(" PropertySpec ")" ActionBlock { Assert (Concurrent $4) $6 }
@@ -869,7 +869,7 @@ DelayControlOrNil :: { Expr }
   | {- empty -} { Nil }
 OptGateName :: { (Identifier, [Range]) }
   : Identifier Dimensions { ($1, $2) }
-  | {- empty -} { ("", []) }
+  | {- empty -} { (EmptyId, []) }
 
 NInputGateKW :: { NInputGateKW }
   : "and"    { GateAnd    }
@@ -956,7 +956,7 @@ NonDeclPackageItem :: { [PackageItem] }
 ImportOrExport :: { [PackageItem] }
   : "import" PackageImportItems ";" { map (uncurry Import) $2 }
   | "export" PackageImportItems ";" { map (uncurry Export) $2 }
-  | "export" "*" "::" "*" ";"       { [Export "" ""] }
+  | "export" "*" "::" "*" ";"       { [Export EmptyId EmptyId] }
 TaskOrFunction :: { PackageItem }
   : "function" Lifetime FuncRetAndName    TFItems DeclsAndStmts endfunction StrTag {% checkTag (snd $3) $7 $ Function $2 (fst $3) (snd $3) (map makeInput $4 ++ fst $5) (snd $5) }
   | "task"     Lifetime Identifier        TFItems DeclsAndStmts endtask     StrTag {% checkTag $3       $7 $ Task     $2 $3                ($4 ++ fst $5) (snd $5) }
@@ -990,7 +990,7 @@ DPISpecString :: { String }
 
 OptDPIAlias :: { Identifier }
   : Identifier "=" { $1 }
-  | {- empty -}    { "" }
+  | {- empty -}    { EmptyId }
 
 OptDPIImportProperty :: { DPIImportProperty }
   : "context"   { DPIContext }
@@ -1013,14 +1013,14 @@ Drive :: { String }
   | "pull1" { tokenString $1 }
 DefaultNetType :: { String }
   : NetTypeP { show $ snd $1 }
-  | Identifier { $1 }
+  | Identifier { unpackId $1 }
 
 PackageImportItems :: { [(Identifier, Identifier)] }
   : PackageImportItem                        { [$1] }
   | PackageImportItems "," PackageImportItem { $1 ++ [$3] }
 PackageImportItem :: { (Identifier, Identifier) }
   : Identifier "::" Identifier { ($1, $3) }
-  | Identifier "::" "*"        { ($1, "") }
+  | Identifier "::" "*"        { ($1, EmptyId) }
 
 FuncRetAndName :: { (Type, Identifier) }
   : Type                       Identifier { ($1                     , $2) }
@@ -1101,15 +1101,15 @@ PortBindingsInside :: { [PortBinding] }
   : OptPortBinding                        { [$1] }
   | OptPortBinding "," PortBindingsInside { $1 : $3}
 OptPortBinding :: { PortBinding }
-  : {- empty -} { ("", Nil) }
+  : {- empty -} { (EmptyId, Nil) }
   | PortBinding { $1 }
   | AttributeInstancesP PortBinding {% portBindingAttrs $1 >> return $2 }
 
 PortBinding :: { PortBinding }
   : "." Identifier "(" ExprOrNil ")" { ($2, $4) }
   | "." Identifier                   { ($2, Ident $2) }
-  | Expr                             { ("", $1) }
-  | ".*"                             { ("*", Nil) }
+  | Expr                             { (EmptyId, $1) }
+  | ".*"                             { (packId "*", Nil) }
 
 ParamBindings :: { [ParamBinding] }
   : "#" "("                     ")" { [] }
@@ -1120,14 +1120,14 @@ ParamBindingsInside :: { [ParamBinding] }
 ParamBinding :: { ParamBinding }
   : "." Identifier "(" TypeOrExpr ")" { ($2, $4) }
   | "." Identifier "("            ")" { ($2, Right Nil) }
-  | TypeOrExpr                        { ("", $1) }
+  | TypeOrExpr                        { (EmptyId, $1) }
 
 Stmts :: { [Stmt] }
   : {- empty -} { [] }
   | Stmts Stmt  { $1 ++ [$2] }
 
 Stmt :: { Stmt }
-  : StmtTrace StmtAsgn    { Block Seq "" [] [$1, $2] }
+  : StmtTrace StmtAsgn    { Block Seq EmptyId [] [$1, $2] }
   | StmtTrace StmtNonAsgn { $2 }
 
 StmtAsgn :: { Stmt }
@@ -1226,7 +1226,7 @@ IdxVarsInside :: { [Identifier] }
   : IdxVar                   { [$1] }
   | IdxVar "," IdxVarsInside { $1 : $3 }
 IdxVar :: { Identifier }
-  : {- empty -} { "" }
+  : {- empty -} { EmptyId }
   | Identifier  { $1 }
 
 DeclsAndStmts :: { ([Decl], [Stmt]) }
@@ -1595,8 +1595,8 @@ data ParseData = ParseData
   }
 
 type ParseState = StateT ParseData (ExceptT String IO)
-type Strings = Set.Set String
-type Positions = Map.Map String Position
+type Strings = Set.Set Identifier
+type Positions = Map.Map Identifier Position
 
 parse :: Bool -> Positions -> [Token]
   -> ExceptT String IO (AST, Strings, Positions)
@@ -1652,9 +1652,9 @@ makeInput (CommentDecl c) = CommentDecl c
 makeInput other =
   error $ "unexpected non-var or non-port function decl: " ++ (show other)
 
-checkTag :: String -> String -> a -> ParseState a
-checkTag _ "" x = return x
-checkTag "" b _ = do
+checkTag :: Identifier -> Identifier -> a -> ParseState a
+checkTag _ EmptyId x = return x
+checkTag EmptyId b _ = do
   p <- gets pPosition
   parseErrorM p $ "block has only end label " ++ show b
 checkTag a b x =
@@ -1719,11 +1719,12 @@ missingToken expected = do
 
 checkPortBindings :: [PortBinding] -> ParseState [PortBinding]
 -- empty port bindings should stay empty
-checkPortBindings [("", Nil)] = return []
+checkPortBindings [(EmptyId, Nil)] = return []
 -- drop the trailing comma in named port bindings
 checkPortBindings bindings
-  | (_ : _, _) <- head bindings
-  , ("", Nil) <- last bindings
+  | (firstName, _) <- head bindings
+  , not (nullId firstName)
+  , (EmptyId, Nil) <- last bindings
   = checkPortBindings' $ init bindings
 -- a trailing comma is indistinguishable from an explicit unconnected positional
 -- binding, so this is passed-through cleanly and resolved downstream
@@ -1738,7 +1739,7 @@ checkParamBindings = checkBindings "parameter overrides"
 
 checkBindings :: String -> [(Identifier, a)] -> ParseState [(Identifier, a)]
 checkBindings kind bindings =
-  if all null bindingNames || all (not . null) bindingNames then
+  if all nullId bindingNames || all (not . nullId) bindingNames then
     return bindings
   else do
     p <- gets pPosition
@@ -1798,7 +1799,7 @@ addCITrace trace items = trace : items
 
 makeFor :: Either [Decl] [(LHS, Expr)] -> Expr -> [(LHS, AsgnOp, Expr)] -> Stmt -> Stmt
 makeFor (Left inits) cond incr stmt =
-  Block Seq "" decls
+  Block Seq EmptyId decls
     [ CommentStmt msg
     , For (catMaybes maybeAsgns) cond incr stmt
     ]
@@ -1853,7 +1854,7 @@ makeEnumItems (_, root) (l, r) base =
   return $ (name, base) : map (, Nil) names
   where
     name : names =
-      map (root ++) $
+      map (\i -> root <> packId i) $
       map show $
       if l >= r
         then reverse [r..l]

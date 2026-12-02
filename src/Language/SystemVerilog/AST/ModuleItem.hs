@@ -29,6 +29,7 @@ import Language.SystemVerilog.AST.GenItem (GenItem)
 import Language.SystemVerilog.AST.LHS (LHS)
 import Language.SystemVerilog.AST.Stmt (Stmt, Assertion, Severity, Timing(Delay), PropertySpec, SeqExpr)
 import Language.SystemVerilog.AST.Type (Identifier, Strength0, Strength1)
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId, unpackId)
 
 data ModuleItem
     = MIAttr     Attr ModuleItem
@@ -75,9 +76,9 @@ showPorts :: [PortBinding] -> String
 showPorts ports = indentedParenList $ map showPort ports
 
 showPort :: PortBinding -> String
-showPort ("*", Nil) = ".*"
+showPort (i, Nil) | i == packId "*" = ".*"
 showPort (i, arg) =
-    if i == ""
+    if nullId i
         then show arg
         else printf ".%s(%s)" i (show arg)
 
@@ -179,7 +180,7 @@ data AssertionItem
 
 instance Show AssertionItem where
     show (MIAssertion x a)
-        | null x = show a
+        | nullId x = show a
         | otherwise = printf "%s : %s" x (show a)
     show (PropertyDecl  x p) = printf "property %s;\n%s\nendproperty" x (indent $ show p)
     show (SequenceDecl  x e) = printf "sequence %s;\n%s\nendsequence" x (indent $ show e)

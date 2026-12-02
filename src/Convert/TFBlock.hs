@@ -12,6 +12,7 @@ import Data.List (intersect)
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId)
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions $ traverseModuleItems convertModuleItem
@@ -35,20 +36,20 @@ convertTFBlock decls [CommentStmt c, stmt] =
     convertTFBlock (decls ++ [CommentDecl c]) [stmt]
 convertTFBlock decls stmts =
     (decls', [stmtsToStmt stmts'])
-    where (decls', stmts') = flattenOuterBlocks $ Block Seq "" decls stmts
+    where (decls', stmts') = flattenOuterBlocks $ Block Seq (packId "") decls stmts
 
 stmtsToStmt :: [Stmt] -> Stmt
 stmtsToStmt [stmt] = stmt
-stmtsToStmt stmts = Block Seq "" [] stmts
+stmtsToStmt stmts = Block Seq (packId "") [] stmts
 
 flattenOuterBlocks :: Stmt -> ([Decl], [Stmt])
-flattenOuterBlocks (Block Seq "" declsA [stmt]) =
+flattenOuterBlocks (Block Seq EmptyId declsA [stmt]) =
     if canCombine declsA declsB
         then (declsA ++ declsB, stmtsB)
         else (declsA, [stmt])
     where (declsB, stmtsB) = flattenOuterBlocks stmt
 flattenOuterBlocks (Block Seq name decls stmts)
-    | null name = (decls, stmts)
+    | nullId name = (decls, stmts)
     | otherwise = ([], [Block Seq name decls stmts])
 flattenOuterBlocks stmt = ([], [stmt])
 
@@ -59,11 +60,11 @@ canCombine declsA declsB =
     null $ intersect (declNames declsA) (declNames declsB)
 
 declNames :: [Decl] -> [Identifier]
-declNames = filter (not . null) . map declName
+declNames = filter (not . nullId) . map declName
 
 declName :: Decl -> Identifier
 declName (Variable _ _ x _ _) = x
 declName (Net  _ _ _ _ x _ _) = x
 declName (Param _ _ x _) = x
 declName (ParamType _ x _) = x
-declName CommentDecl{} = ""
+declName CommentDecl{} = packId ""

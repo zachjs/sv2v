@@ -15,15 +15,15 @@ import System.Directory (findFile)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
-import Language.SystemVerilog.AST (AST)
+import Language.SystemVerilog.AST (AST, Identifier, packId, unpackId)
 import Language.SystemVerilog.Parser.Lex (lexStr)
 import Language.SystemVerilog.Parser.Parse (parse)
 import Language.SystemVerilog.Parser.Preprocess (preprocess, annotate, Env, Contents)
 import Language.SystemVerilog.Parser.Tokens (Position)
 
 type Output = (FilePath, AST)
-type Strings = Set.Set String
-type Positions = Map.Map String Position
+type Strings = Set.Set Identifier
+type Positions = Map.Map Identifier Position
 
 data Config = Config
     { cfDefines :: [String]
@@ -75,13 +75,14 @@ parseFiles' context []
         missingParts = Set.toList $ ctUsed context Set.\\
             (Map.keysSet $ ctHave context)
         libdirs = cfLibraryPaths $ ctConfig context
-        lookupLibrary partName = ((partName, ) <$>) <$> lookupLibFile partName
+        lookupLibrary partName =
+            ((unpackId partName, ) <$>) <$> lookupLibFile (unpackId partName)
         lookupLibFile = liftIO . findFile libdirs . (++ ".sv")
 
 -- load the files, but complain if an expected part is missing
 parseFiles' context ((part, path) : files) = do
     (context', ast) <- parseFile context path
-    let misdirected = not $ null part || Map.member part (ctHave context')
+    let misdirected = not $ null part || Map.member (packId part) (ctHave context')
     when misdirected $ throwError $
         "Expected to find module or interface " ++ show part ++ " in file "
         ++ show path ++ " selected from the library path."

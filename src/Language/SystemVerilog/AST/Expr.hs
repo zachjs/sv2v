@@ -27,6 +27,7 @@ module Language.SystemVerilog.AST.Expr
 import Data.List (intercalate)
 import Text.Printf (printf)
 
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId)
 import Language.SystemVerilog.AST.Number (Number(..))
 import Language.SystemVerilog.AST.Op
 import Language.SystemVerilog.AST.ShowHelp
@@ -78,7 +79,7 @@ data Expr
 instance Show Expr where
     show (Nil          ) = ""
     show (Time    str  ) = str
-    show (Ident   str  ) = str
+    show (Ident   str  ) = unpackId str
     show (Real    str  ) = str
     show (Number  n    ) = show n
     show (PSIdent x y  ) = printf "%s::%s" x y
@@ -128,7 +129,7 @@ instance Show Expr where
     showsPrec _ (Dot      e n  ) =
         shows e .
         showChar '.' .
-        showString n
+        showString (unpackId n)
     showsPrec _ (MuxA   a c t f) =
         showChar '(' .
         shows c .
@@ -222,5 +223,5 @@ showParams :: [ParamBinding] -> String
 showParams params = indentedParenList $ map showParam params
 
 showParam :: ParamBinding -> String
-showParam ("", arg) = showEither arg
+showParam (EmptyId, arg) = showEither arg
 showParam (i, arg) = printf ".%s(%s)" i (showEither arg)

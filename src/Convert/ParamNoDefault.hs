@@ -21,6 +21,7 @@ import qualified Data.Map.Strict as Map
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier
 
 type Parts = Map.Map Identifier [(Identifier, Bool)]
 
@@ -38,7 +39,7 @@ ensureTopExists :: Parts -> Identifier -> a -> a
 ensureTopExists parts top =
     if Map.member top parts
         then id
-        else error $ "Could not find top module " ++ top
+        else error $ "Could not find top module " ++ unpackId top
 
 traverseDescriptionM :: [Identifier] -> Description -> Writer Parts Description
 traverseDescriptionM tops (Part attrs extern kw lifetime name ports items) = do
@@ -46,8 +47,8 @@ traverseDescriptionM tops (Part attrs extern kw lifetime name ports items) = do
     tell $ Map.singleton name params
     let missing = map fst $ filter snd params
     when (not (null tops) && elem name tops && not (null missing)) $
-        error $ "Specified top module " ++ name ++ " is missing default "
-            ++ "parameter value(s) for " ++ intercalate ", " missing
+        error $ "Specified top module " ++ unpackId name ++ " is missing default "
+            ++ "parameter value(s) for " ++ intercalate ", " (map unpackId missing)
     return $ Part attrs extern kw lifetime name ports items'
 traverseDescriptionM _ other = return other
 

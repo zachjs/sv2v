@@ -27,7 +27,7 @@ import Control.Monad (when, (>=>))
 import Control.Monad.State.Strict
 import Control.Monad.Writer.Strict
 import Data.Functor ((<&>))
-import Data.List (insert, intercalate, isPrefixOf)
+import Data.List (insert, intercalate)
 import Data.Maybe (mapMaybe)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -74,7 +74,7 @@ inject packageItems items =
 -- utility for appling a prefix to all of the top level items in a module
 prefixItems :: Identifier -> [ModuleItem] -> [ModuleItem]
 prefixItems prefix items =
-    snd $ evalState (processItems "" prefix items) initialState
+    snd $ evalState (processItems (packId "") prefix items) initialState
     where initialState = PK [] Map.empty Map.empty Set.empty
 
 -- collect packages and global package items
@@ -94,7 +94,7 @@ collectPackageM (Class _ name decls items) =
         checkTF :: ClassItem -> PackageItem
         checkTF (QStatic, item) = item
         checkTF (_, item) =
-            error $ "unsupported declaration of non-static method " ++ itemName
+            error $ "unsupported declaration of non-static method " ++ unpackId itemName
             where [itemName] = piNames item
         checkNonTF :: ClassItem -> PackageItem
         checkNonTF (QNone, item) = item
@@ -111,7 +111,7 @@ convertPackages files =
         (files', PK [] packages' _ _) = runState op initialState
         initialState = PK [] packages classes conflicts
         op = mapM (traverseDescriptionsM traverseDescriptionM) files
-        packages = Map.insert "" (Map.empty, globalItems) realPackages
+        packages = Map.insert (packId "") (Map.empty, globalItems) realPackages
         (realPackages, classes, globalItems) =
             execWriter $ mapM (collectDescriptionsM collectPackageM) files
         prefixes = Set.union (Map.keysSet classes) (Map.keysSet realPackages)
@@ -144,7 +144,7 @@ collectIdentConflicts prefixes =
 collectIdent :: Idents -> Identifier -> Writer Idents ()
 collectIdent prefixes ident =
     case Set.lookupLE ident prefixes of
-        Just prefix -> when (prefix `isPrefixOf` ident) found
+        Just prefix -> when (prefix `isPrefixOfId` ident) found
             where found = tell $ Set.singleton ident
         Nothing -> return ()
 
@@ -167,7 +167,7 @@ traverseDescriptionM (Package _ name _) =
 traverseDescriptionM (Class _ name _ _) =
     return $ PackageItem $ Decl $ CommentDecl $ "removed class " ++ show name
 traverseDescriptionM (Part attrs extern kw liftetime name ports items) = do
-    (_, items') <- processItems name "" items
+    (_, items') <- processItems name (packId "") items
     return $ Part attrs extern kw liftetime name ports items'
 
 data IdentState
@@ -190,9 +190,9 @@ type Scope = ScoperT IdentState PackagesState
 -- produce the partial mapping for a particular export and ensure its validity
 resolveExport
     :: IdentStateMap -> Identifier -> Identifier -> PackagesState IdentStateMap
-resolveExport mapping "" "" =
+resolveExport mapping EmptyId EmptyId =
     return $ Map.filter isImported mapping
-resolveExport mapping pkg "" =
+resolveExport mapping pkg EmptyId =
     fmap (Map.mapMaybeWithKey checkExport . fst) (findPackage pkg)
     where
         checkExport :: Identifier -> IdentState -> Maybe IdentState
@@ -210,11 +210,11 @@ resolveExport mapping pkg ident =
             exportedPkg <- resolveRootPackage pkg ident
             if importedPkg == exportedPkg
                 then return $ Map.singleton ident $ Imported importedPkg
-                else error $ "export of " ++ pkg ++ "::" ++ ident
-                        ++ " differs from import of " ++ importedPkg
-                        ++ "::" ++ ident
-        _ -> error $ "export of " ++ pkg ++ "::" ++ ident
-                ++ ", but " ++ ident ++ " was never imported"
+                else error $ "export of " ++ unpackId pkg ++ "::" ++ unpackId ident
+                        ++ " differs from import of " ++ unpackId importedPkg
+                        ++ "::" ++ unpackId ident
+        _ -> error $ "export of " ++ unpackId pkg ++ "::" ++ unpackId ident
+                ++ ", but " ++ unpackId ident ++ " was never imported"
 
 -- lookup the state of the identifier only within the current scope
 lookupLocalIdentState :: Identifier -> Scope (Maybe IdentState)
@@ -253,18 +253,24 @@ explicitImport pkg ident = do
         case maybeIdentState of
             Nothing -> Imported rootPkg
             Just Declared ->
-                error $ "import of " ++ pkg ++ "::" ++ ident
-                    ++ " conflicts with prior declaration of " ++ ident
+                error $ "import of " ++ unpackId pkg ++ "::" ++ unpackId ident
+                    ++ " conflicts with prior declaration of " ++ unpackId ident
             Just Available{} -> Imported rootPkg
             Just (Imported otherPkg) ->
                 if otherPkg == rootPkg
                     then Imported rootPkg
-                    else error $ "import of " ++ pkg ++ "::" ++ ident
+                    else error $ "import of " ++ unpackId pkg ++ "::" ++ unpackId ident
                             ++ " conflicts with prior import of "
-                            ++ otherPkg ++ "::" ++ ident
+                            ++ unpackId otherPkg ++ "::" ++ unpackId ident
 
 pattern PatternTag :: Char
 pattern PatternTag = '*'
+
+tagPattern :: Identifier -> Identifier
+tagPattern = mapId (PatternTag :)
+
+untagPattern :: Identifier -> Identifier
+untagPattern = mapId (filter (/= PatternTag))
 
 -- main logic responsible for translating packages, resolving imports and
 -- exports, and rewriting identifiers referring to package declarations
@@ -278,7 +284,7 @@ processItems topName packageName moduleItems = do
     let externalIdents = Map.unions externalIdentMaps
     let declaredIdents = Map.filter isDeclared rawIdents
     let exports = Map.union declaredIdents externalIdents
-    let exports' = if null packageName
+    let exports' = if nullId packageName
                     then rawIdents
                     else exports
     seq exports return (exports', moduleItems')
@@ -290,7 +296,7 @@ processItems topName packageName moduleItems = do
         -- checking the validity of the exports
         resolveExportMI :: IdentStateMap -> ModuleItem -> PackagesState IdentStateMap
         resolveExportMI mapping (MIPackageItem item@(Export pkg ident)) =
-            if null packageName
+            if nullId packageName
                 then error $ "invalid " ++ (init $ show item)
                         ++ " outside of package"
                 else resolveExport mapping pkg ident
@@ -302,19 +308,19 @@ processItems topName packageName moduleItems = do
             inProcedure <- withinProcedureM
             maybeIdentState <- lookupLocalIdentState x
             case maybeIdentState of
-                Just (Imported rootPkg) -> error $ "declaration of " ++ x
-                    ++ " conflicts with prior import of " ++ rootPkg
-                    ++ "::" ++ x
+                Just (Imported rootPkg) -> error $ "declaration of " ++ unpackId x
+                    ++ " conflicts with prior import of " ++ unpackId rootPkg
+                    ++ "::" ++ unpackId x
                 _ -> do
                     insertElem x Declared
-                    if inProcedure || null packageName
+                    if inProcedure || nullId packageName
                         then return x
                         else lift $ makeIdent packageName x
 
         -- check the global scope for declarations or imports
         resolveGlobalIdent :: Identifier -> Scope Identifier
         resolveGlobalIdent x = do
-            (exports, _) <- lift $ findPackage ""
+            (exports, _) <- lift $ findPackage (packId "")
             case Map.lookup x exports of
                 Nothing -> return x
                 Just identState -> do
@@ -332,11 +338,11 @@ processItems topName packageName moduleItems = do
                 Nothing ->
                     -- only missing identifiers within parts should be looked up
                     -- in the global scope
-                    if null packageName && not (null topName)
+                    if nullId packageName && not (nullId topName)
                         then resolveGlobalIdent x
                         else return x
                 Just ([_, _], _, Declared) ->
-                    if null packageName
+                    if nullId packageName
                         then return x
                         else lift $ makeIdent packageName x
                 Just (_, _, Declared) -> return x
@@ -348,16 +354,16 @@ processItems topName packageName moduleItems = do
                 Just (_, _, Available rootPkgs) ->
                     error $ "identifier " ++ show x
                         ++ " ambiguously refers to the definitions in any of "
-                        ++ intercalate ", " rootPkgs
+                        ++ intercalate ", " (map unpackId rootPkgs)
 
         traversePackageItemM :: PackageItem -> Scope PackageItem
         traversePackageItemM orig@(Import pkg ident) = do
-            if null ident
+            if nullId ident
                 then wildcardImports pkg
                 else explicitImport pkg ident
             return $ Decl $ CommentDecl $ "removed " ++ show orig
         traversePackageItemM orig@(Export pkg ident) = do
-            () <- when (not (null pkg || null ident)) $ do
+            () <- when (not (nullId pkg || nullId ident)) $ do
                 localName <- resolveIdent ident
                 rootPkg <- lift $ resolveRootPackage pkg ident
                 localName `seq` rootPkg `seq` return ()
@@ -373,7 +379,7 @@ processItems topName packageName moduleItems = do
                 Param    p t x   e -> declHelp x $ \x' -> Param    p t x'   e
                 ParamType  p x   t ->
                     -- make this typename available for use in patterns
-                    prefixIdent (PatternTag : x) >>
+                    prefixIdent (tagPattern x) >>
                     declHelp x (\x' -> ParamType p x' t)
                 CommentDecl c -> return $ CommentDecl c
             where declHelp x f = prefixIdent x >>= return . f
@@ -430,9 +436,9 @@ processItems topName packageName moduleItems = do
         keyMapper (Left t) =
             traverseTypeM t <&> Left
         keyMapper (Right (Ident x)) = do
-            tagged' <- traverseExprM $ Ident $ PatternTag : x
+            tagged' <- traverseExprM $ Ident $ tagPattern x
             let Ident x' = tagged'
-            return $ Right $ Ident $ filter (/= PatternTag) x'
+            return $ Right $ Ident $ untagPattern x'
         keyMapper (Right e) =
             traverseExprM e <&> Right
 
@@ -473,7 +479,7 @@ processItems topName packageName moduleItems = do
                     Just ([_, _], _, Imported rootPkg) ->
                         lift $ makeIdent rootPkg x
                     _ -> error $ "package " ++ show p ++ " references"
-                            ++ " undeclared local \"" ++ p ++ "::" ++ x ++ "\""
+                            ++ " undeclared local \"" ++ unpackId p ++ "::" ++ unpackId x ++ "\""
 
         -- wrapper resolving parameters and locally injecting the necessary
         -- class items into modules and interfaces
@@ -483,8 +489,8 @@ processItems topName packageName moduleItems = do
             scopeKeys <- bindingsScopeKeys b
             b' <- mapM traverseParamBindingM b
             x' <- lift $ resolveCSIdent p b' scopeKeys x
-            let rootPkg = take (length x' - length x - 1) x'
-            when (null packageName) (classScopeInject rootPkg x')
+            let rootPkg = mapId (take (lengthId x' - lengthId x - 1)) x'
+            when (nullId packageName) (classScopeInject rootPkg x')
             return x'
 
         -- inject the given class item and its dependencies into the local scope
@@ -588,7 +594,7 @@ bindingsScopeKeys =
             case details of
                 Nothing -> return ()
                 Just (accesses, _, _) ->
-                    tell $ Set.singleton $ shortHash accesses
+                    tell $ Set.singleton $ packId $ shortHash accesses
             return x
         traverseTypeOrExprIdentsM mapper (Left  t) =
             traverseTypeIdentsM mapper t >>= return . Left
@@ -609,7 +615,7 @@ resolveCSIdent className paramBindings scopeKeys itemName = do
     let paramNames = mapMaybe extractParameterName classParams
     let paramBindings' = resolveBindings resolveMsg paramNames paramBindings
     -- generate a unique name for this synthetic package
-    let packageName = className ++ '_' : shortHash (scopeKeys, paramBindings')
+    let packageName = className <> packId "_" <> packId (shortHash (scopeKeys, paramBindings'))
     -- process the synthetic package and inject the given parameters
     (exports, classItems') <- processPackage packageName $
         map Decl classParams ++ classItems
@@ -646,7 +652,7 @@ resolveCSIdent className paramBindings scopeKeys itemName = do
                                     ++ " in class " ++ show className
                                     ++ " has not been provided"
                             else e
-            where x' = drop (1 + length packageName) x
+            where x' = mapId (drop (1 + lengthId packageName)) x
         overrideParam packageName bindings (Decl (ParamType Parameter x t)) =
             Decl $ ParamType Parameter x $
                 case lookup x' bindings of
@@ -664,20 +670,20 @@ resolveCSIdent className paramBindings scopeKeys itemName = do
                                     ++ " in class " ++ show className
                                     ++ " has not been provided"
                             else t
-            where x' = drop (1 + length packageName) x
+            where x' = mapId (drop (1 + lengthId packageName)) x
         overrideParam _ _ other = other
 
 -- construct a new identifier for a package scoped identifier
 makeIdent :: Identifier -> Identifier -> PackagesState Identifier
 makeIdent x y = do
     conflicts <- gets pkConflicts
-    return $ uniqueIdent conflicts $ x ++ '_' : y
+    return $ uniqueIdent conflicts $ x <> packId "_" <> y
 
 -- prepend underscores until the name is unique
 uniqueIdent :: Idents -> Identifier -> Identifier
 uniqueIdent conflicts ident =
     if Set.member ident conflicts
-        then uniqueIdent conflicts $ '_' : ident
+        then uniqueIdent conflicts $ packId "_" <> ident
         else ident
 
 -- errors with the given message when the check is false
@@ -824,8 +830,8 @@ traverseExprIdentsM identMapper = exprMapper
         keyMapper (Left t) =
             traverseTypeIdentsM identMapper t <&> Left
         keyMapper (Right (Ident x)) =
-            identMapper (PatternTag : x)
-                <&> filter (/= PatternTag) <&> Ident <&> Right
+            identMapper (tagPattern x)
+                <&> untagPattern <&> Ident <&> Right
         keyMapper (Right e) =
             exprMapper e <&> Right
 
@@ -870,10 +876,10 @@ piNames (Task     _   ident _ _) = [ident]
 piNames (Decl (Variable _ _ ident _ _)) = [ident]
 piNames (Decl (Net  _ _ _ _ ident _ _)) = [ident]
 piNames (Decl (Param    _ _ ident   _)) = [ident]
-piNames (Decl (ParamType  _ ident   _)) = [ident, PatternTag : ident]
+piNames (Decl (ParamType  _ ident   _)) = [ident, tagPattern ident]
 piNames (Decl (CommentDecl          _)) = []
-piNames item@DPIImport{} = [show item]
-piNames item@DPIExport{} = [show item]
-piNames item@Import{} = [show item]
-piNames item@Export{} = [show item]
+piNames item@DPIImport{} = [packId $ show item]
+piNames item@DPIExport{} = [packId $ show item]
+piNames item@Import{} = [packId $ show item]
+piNames item@Export{} = [packId $ show item]
 piNames (Directive _) = []

@@ -22,13 +22,13 @@ convertModuleItem :: ModuleItem -> ModuleItem
 convertModuleItem (MIPackageItem (Function ml t f decls stmts)) =
     MIPackageItem $ Function ml t f decls' stmts'
     where
-        Block Seq "" decls' stmts' = convertStmt $
-            Block Seq "" decls stmts
+        Block Seq EmptyId decls' stmts' = convertStmt $
+            Block Seq EmptyId decls stmts
 convertModuleItem (MIPackageItem (Task ml f decls stmts)) =
     MIPackageItem $ Task ml f decls' stmts'
     where
-        Block Seq "" decls' stmts' = convertStmt $
-            Block Seq "" decls stmts
+        Block Seq EmptyId decls' stmts' = convertStmt $
+            Block Seq EmptyId decls stmts
 convertModuleItem other = other
 
 convertStmt :: Stmt -> Stmt

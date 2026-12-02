@@ -35,7 +35,7 @@ traverseModuleItem other = return other
 -- convert standard severity tasks
 traverseStmt :: Stmt -> SC Stmt
 traverseStmt (SeverityStmt severity taskArgs) =
-    elab severity taskArgs "%0t" [Ident "$time"]
+    elab severity taskArgs "%0t" [Ident (packId "$time")]
 traverseStmt other = return other
 
 elab :: Severity -> [Expr] -> String -> [Expr] -> SC Stmt
@@ -43,8 +43,8 @@ elab severity args prefixStr prefixArgs = do
     scopeName <- hierarchyPathM
     fileLocation <- sourceLocationM
     let contextArg = String $ msg scopeName fileLocation
-    let stmtDisplay = call "$display" $ contextArg : prefixArgs ++ displayArgs
-    return $ Block Seq "" [] [stmtDisplay, stmtFinish]
+    let stmtDisplay = call (packId "$display") $ contextArg : prefixArgs ++ displayArgs
+    return $ Block Seq EmptyId [] [stmtDisplay, stmtFinish]
     where
         msg scope file = severityToString severity ++ " [" ++ prefixStr ++ "] "
             ++ file ++ " - " ++ scope
@@ -54,7 +54,7 @@ elab severity args prefixStr prefixArgs = do
             else tail args
         stmtFinish = if severity /= SeverityFatal
             then Null
-            else call "$finish" $ if null args then [] else [head args]
+            else call (packId "$finish") $ if null args then [] else [head args]
 
 call :: Identifier -> [Expr] -> Stmt
 call func args = Subroutine (Ident func) (Args args [])

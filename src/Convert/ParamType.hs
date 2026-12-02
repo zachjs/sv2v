@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -14,12 +16,13 @@ import Data.Monoid (Any(Any), getAny)
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 type TypeMap = Map.Map Identifier Type
 type Modules = Map.Map Identifier TypeMap
 
 type Instance = Map.Map Identifier (Type, IdentSet)
-type Instances = Map.Map String (Identifier, Instance)
+type Instances = Map.Map Identifier (Identifier, Instance)
 
 type IdentSet = Set.Set Identifier
 type DeclMap = Map.Map Identifier Decl
@@ -211,11 +214,18 @@ moduleInstanceName (TemplateTag m) inst =
 moduleInstanceName m inst =
     if Map.null inst
         then TemplateTag m
-        else m ++ "_" ++ shortHash (m, inst)
+        else m <> packId "_" <> packId (shortHash (m, inst))
 
 -- used to tag modules created for delayed type parameter instantiation
 pattern TemplateTag :: Identifier -> Identifier
-pattern TemplateTag x = '~' : x
+pattern TemplateTag x <- (stripTemplateTag -> Just x)
+    where TemplateTag x = packId "~" <> x
+
+stripTemplateTag :: Identifier -> Maybe Identifier
+stripTemplateTag ident =
+    case unpackId ident of
+        '~' : rest -> Just $ packId rest
+        _ -> Nothing
 isTemplateTagged :: Identifier -> Bool
 isTemplateTagged TemplateTag{} = True
 isTemplateTagged _ = False
@@ -257,17 +267,17 @@ prepareTypeExprs instanceName paramName =
             prepareExpr $ Ident x
             where
                 decl = Param Localparam (TypeOf e) x e
-                x = instanceName ++ "_sv2v_pfunc_" ++ shortHash e
+                x = instanceName <> packId "_sv2v_pfunc_" <> packId (shortHash e)
         prepareExpr (Ident x) = do
             tell (Set.singleton x, Map.empty)
-            return $ Ident $ paramName ++ '_' : x
+            return $ Ident $ paramName <> packId "_" <> x
         prepareExpr other = return other
 
 addedParamName :: Identifier -> Identifier -> Identifier
-addedParamName paramName var = paramName ++ '_' : var
+addedParamName paramName var = paramName <> packId "_" <> var
 
 addedParamTypeName :: Identifier -> Identifier -> Identifier
-addedParamTypeName paramName var = paramName ++ '_' : var ++ "_type"
+addedParamTypeName paramName var = paramName <> packId "_" <> var <> packId "_type"
 
 convertDescriptionM :: Description -> Writer Instances Description
 convertDescriptionM (Part attrs extern kw liftetime name ports items) =

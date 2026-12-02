@@ -11,7 +11,6 @@ import Control.Monad (when)
 import Control.Monad.State.Strict
 import Control.Monad.Writer.Strict
 import Data.Functor ((<&>))
-import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
@@ -96,14 +95,14 @@ prependGenItem item block = GenBlock blk $ item : items
     where GenBlock blk items = block
 
 prefixIntf :: Identifier
-prefixIntf = "_arr_"
+prefixIntf = packId "_arr_"
 prefixUniq :: Identifier
-prefixUniq = "_gv_"
+prefixUniq = packId "_gv_"
 
 isGeneratedName :: Identifier -> Bool
 isGeneratedName ident =
-    isPrefixOf prefixIntf ident ||
-    isPrefixOf prefixUniq ident
+    isPrefixOfId prefixIntf ident ||
+    isPrefixOfId prefixUniq ident
 
 -- generate and record a unique name for the given genvar
 renameGenvar :: Identifier -> SC Identifier
@@ -113,7 +112,7 @@ renameGenvar ident = do
     let ident' = uniqueGenvarName idents prefix 1
     modify' $ (<>) (Set.singleton ident', Map.singleton ident ident')
     return ident'
-    where prefix = prefixUniq ++ ident ++ "_"
+    where prefix = prefixUniq <> ident <> packId "_"
 
 -- increment the counter until it produces a unique identifier
 uniqueGenvarName :: IdentSet -> Identifier -> Int -> Identifier
@@ -124,4 +123,4 @@ uniqueGenvarName idents prefix = step
             if Set.member candidate idents
                 then step $ counter + 1
                 else candidate
-            where candidate = prefix ++ show counter
+            where candidate = prefix <> packId (show counter)

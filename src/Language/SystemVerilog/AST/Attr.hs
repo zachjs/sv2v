@@ -16,6 +16,7 @@ import Text.Printf (printf)
 import Language.SystemVerilog.AST.ShowHelp (commas)
 import Language.SystemVerilog.AST.Expr (Expr, showAssignment)
 import Language.SystemVerilog.AST.Type (Identifier)
+import Language.SystemVerilog.AST.Identifier (unpackId)
 
 data Attr
     = Attr [AttrSpec]
@@ -30,4 +31,4 @@ showsAttrs :: [Attr] -> ShowS
 showsAttrs = foldr (\a f -> shows a . showChar ' ' . f) id
 
 showSpec :: AttrSpec -> String
-showSpec (x, e) = x ++ showAssignment e
+showSpec (x, e) = unpackId x ++ showAssignment e

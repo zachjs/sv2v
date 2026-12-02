@@ -69,12 +69,12 @@ mapInstance parts (Instance m paramBindings x rs portBindings) =
             concatMap expandStar $
             -- drop the trailing comma in positional port bindings
             if length portNames + 1 == length portBindings
-                && last portBindings == ("", Nil)
+                && last portBindings == (EmptyId, Nil)
                 then init portBindings
                 else portBindings
 
         expandStar :: PortBinding -> [PortBinding]
-        expandStar ("*", Nil) =
+        expandStar (star, Nil) | star == packId "*" =
             map (\port -> (port, Ident port)) $
             filter (flip notElem alreadyBound) portNames
             where alreadyBound = map fst portBindings
@@ -119,7 +119,7 @@ type Binding t = (Identifier, t)
 resolveBindings
     :: BindingArg t => String -> [Identifier] -> [Binding t] -> [Binding t]
 resolveBindings _ _ [] = []
-resolveBindings location available bindings@(("", _) : _) =
+resolveBindings location available bindings@((EmptyId, _) : _) =
     if length available < length bindings then
         error $ "too many bindings specified for " ++ location ++ ": "
             ++ describeList "specified" (map (showBinding . snd) bindings)

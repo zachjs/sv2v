@@ -21,6 +21,7 @@ import Data.Maybe (mapMaybe)
 import Convert.ExprUtils (simplifyDimensions)
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions traverseDescription
@@ -42,9 +43,9 @@ convertPackageItem other = other
 
 convertPorts :: Identifier -> [Identifier] -> [ModuleItem] -> [ModuleItem]
 convertPorts name ports items
-    | not (null name) && not (null extraPorts) =
-        error $ "declared ports " ++ intercalate ", " extraPorts
-            ++ " are not in the port list of " ++ name
+    | not (nullId name) && not (null extraPorts) =
+        error $ "declared ports " ++ intercalate ", " (map unpackId extraPorts)
+            ++ " are not in the port list of " ++ unpackId name
     | otherwise =
         map traverseItem items
     where
@@ -72,7 +73,7 @@ convertPorts name ports items
 -- wrapper for convertPorts enabling its application to task or function decls
 convertTFDecls :: [Decl] -> [Decl]
 convertTFDecls =
-    map unwrap . convertPorts "" [] . map wrap
+    map unwrap . convertPorts (packId "") [] . map wrap
     where
         wrap :: Decl -> ModuleItem
         wrap = MIPackageItem . Decl
@@ -96,7 +97,7 @@ rewrite _ (Just combined) d x e
     | e /= Nil =
         Assign AssignOptionNone (LHSIdent x) e
     | otherwise =
-        MIPackageItem $ Decl $ CommentDecl $ "combined with " ++ x
+        MIPackageItem $ Decl $ CommentDecl $ "combined with " ++ unpackId x
 
 -- combine the two declarations defining a non-ANSI style port
 combineDecls :: Decl -> Decl -> Decl

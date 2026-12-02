@@ -114,11 +114,11 @@ parseDTsAsPortDecls' pieces =
         pieces' = filter (not . isAttr) pieces
 
         portNames :: [Decl] -> [Identifier]
-        portNames = filter (not . null) . map portName
+        portNames = filter (not . nullId) . map portName
         portName :: Decl -> Identifier
         portName (Variable _ _ ident _ _) = ident
         portName (Net  _ _ _ _ ident _ _) = ident
-        portName _ = ""
+        portName _ = EmptyId
 
         applyAttrs :: [Attr] -> [DeclToken] -> [Decl] -> [ModuleItem]
         applyAttrs _ tokens (CommentDecl c : decls) =
@@ -289,7 +289,7 @@ portsToArgs :: [PortBinding] -> Args
 portsToArgs bindings =
     Args pnArgs kwArgs
     where
-        (pnBindings, kwBindings) = partition (null . fst) bindings
+        (pnBindings, kwBindings) = partition (nullId . fst) bindings
         pnArgs = map snd pnBindings
         kwArgs = kwBindings
 

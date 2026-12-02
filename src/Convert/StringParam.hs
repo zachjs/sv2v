@@ -19,6 +19,7 @@ import qualified Data.Map.Strict as Map
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (packId)
 
 type PartStringParams = Map.Map Identifier [Identifier]
 type Idents = Set.Set Identifier
@@ -87,7 +88,7 @@ elaborateStringParam idents orig@(StringParam x str) =
 elaborateStringParam _ other = other
 
 widthName :: Identifier -> Identifier
-widthName paramName = "_sv2v_width_" ++ paramName
+widthName paramName = packId "_sv2v_width_" <> paramName
 
 -- convert instances which use the converted string parameters
 mapInstance :: PartStringParams -> ModuleItem -> ModuleItem

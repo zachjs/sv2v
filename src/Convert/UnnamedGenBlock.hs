@@ -12,7 +12,6 @@ module Convert.UnnamedGenBlock (convert) where
 
 import Control.Monad (when)
 import Control.Monad.State.Strict
-import Data.List (isPrefixOf)
 
 import Language.SystemVerilog.AST
 
@@ -80,14 +79,14 @@ incrCount :: S ()
 incrCount = modify' $ \(idents, count) -> (idents, count + 1)
 
 genblk :: Identifier
-genblk = "genblk"
+genblk = packId "genblk"
 
 -- adds the given identifier to the list of possible identifier conflicts, if
 -- necessary, and then returns the second argument as a shorthand courtesy
 declaration :: Identifier -> a -> S a
 declaration x a = do
-    when (genblk `isPrefixOf` x) $ do
-        let ident = drop (length genblk) x
+    when (genblk `isPrefixOfId` x) $ do
+        let ident = mapId (drop (lengthId genblk)) x
         modify' $ \(idents, count) -> (ident : idents, count)
     return a
 
@@ -95,13 +94,13 @@ declaration x a = do
 makeBlockName :: S Identifier
 makeBlockName = do
     (idents, count) <- get
-    let uniqueSuffix = prependZeroes idents (show count)
-    return $ genblk ++ uniqueSuffix
+    let uniqueSuffix = prependZeroes idents (packId $ show count)
+    return $ genblk <> uniqueSuffix
 
 -- prepend zeroes until the string isn't in the list
-prependZeroes :: [String] -> String -> String
+prependZeroes :: [Identifier] -> Identifier -> Identifier
 prependZeroes xs x | notElem x xs = x
-prependZeroes xs x = prependZeroes xs ('0' : x)
+prependZeroes xs x = prependZeroes xs (packId "0" <> x)
 
 -- if the item is a generate conditional item, give its `then` block and any
 -- direct `else if` blocks the same name
@@ -114,10 +113,10 @@ labelGenElse other = labelBlock other
 
 -- transform the given item into a named generate block
 labelBlock :: GenItem -> S GenItem
-labelBlock (GenBlock "" items) =
+labelBlock (GenBlock EmptyId items) =
     makeBlockName >>= labelBlock . flip GenBlock items
 labelBlock (GenBlock x items) =
     return $ GenBlock x $
         evalState (mapM traverseGenItemM items) initialState
 labelBlock GenNull = return GenNull
-labelBlock item = labelBlock $ GenBlock "" [item]
+labelBlock item = labelBlock $ GenBlock (packId "") [item]

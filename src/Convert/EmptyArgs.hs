@@ -11,6 +11,7 @@ module Convert.EmptyArgs (convert) where
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (packId)
 
 type SC = Scoper ()
 
@@ -73,10 +74,10 @@ traverseExpr expr =
     traverseSinglyNestedExprsM traverseExpr expr
 
 dummyIdent :: Identifier
-dummyIdent = '?' : dummyIdentFinal
+dummyIdent = packId "?" <> dummyIdentFinal
 
 dummyIdentFinal :: Identifier
-dummyIdentFinal = "_sv2v_unused"
+dummyIdentFinal = packId "_sv2v_unused"
 
 dummyType :: Type
 dummyType = IntegerVector TReg Unspecified []

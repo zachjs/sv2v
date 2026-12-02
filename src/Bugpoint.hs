@@ -105,10 +105,10 @@ minimizeContainer oracle minimizer name constructor =
 
 minimizeDescription :: Minimizer Description
 minimizeDescription oracle (Package lifetime name items) =
-    minimizeContainer oracle (const return) name constructor items
+    minimizeContainer oracle (const return) (unpackId name) constructor items
     where constructor = Package lifetime name
 minimizeDescription oracle (Part att ext kw lif name ports items) =
-    minimizeContainer oracle minimizeModuleItem name constructor items
+    minimizeContainer oracle minimizeModuleItem (unpackId name) constructor items
     where constructor = Part att ext kw lif name ports
 minimizeDescription _ other = return other
 
@@ -134,7 +134,7 @@ minimizeGenItem' oracle (GenIf c t f) = do
     return $ GenIf c t' f'
 minimizeGenItem' _ (GenBlock _ []) = return GenNull
 minimizeGenItem' oracle (GenBlock name items) =
-    minimizeContainer oracle minimizeGenItem' name constructor items
+    minimizeContainer oracle minimizeGenItem' (unpackId name) constructor items
     where constructor = GenBlock name
 minimizeGenItem' oracle (GenFor a b c item) =
     minimizeGenItem (oracle . constructor) item <&> constructor

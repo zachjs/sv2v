@@ -47,6 +47,7 @@ executable sv2v
     Language.SystemVerilog.AST.Description
     Language.SystemVerilog.AST.Expr
     Language.SystemVerilog.AST.GenItem
+    Language.SystemVerilog.AST.Identifier
     Language.SystemVerilog.AST.LHS
     Language.SystemVerilog.AST.ModuleItem
     Language.SystemVerilog.AST.Number

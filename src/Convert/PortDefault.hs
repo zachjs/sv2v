@@ -18,6 +18,7 @@ import Data.Maybe (isNothing)
 import Convert.Traverse
 import Convert.UnbasedUnsized (inlineConstants)
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (packId)
 
 type Part = ([ModuleItem], [PortDefault])
 type Parts = Map.Map Identifier Part
@@ -78,7 +79,7 @@ convertModuleItem parts (Instance moduleName params instanceName ds bindings) =
 
         -- determine which defaulted ports are unbound
         (neededBindings, neededDecls) = unzip
-            [ ( (port, Ident $ blockName ++ '_' : port)
+            [ ( (port, Ident $ blockName <> packId "_" <> port)
               , MIPackageItem $ Decl decl
               )
             | (port, decl) <- portDefaults
@@ -87,6 +88,6 @@ convertModuleItem parts (Instance moduleName params instanceName ds bindings) =
 
         -- inline and prefix the declarations used by the defaults
         stubItems = inlineConstants blockName params moduleItems neededDecls
-        blockName = "sv2v_pd_" ++ instanceName
+        blockName = packId "sv2v_pd_" <> instanceName
 
 convertModuleItem _ other = other

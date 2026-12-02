@@ -20,6 +20,7 @@ module Language.SystemVerilog.AST
     , module Description
     , module Expr
     , module GenItem
+    , module Identifier
     , module LHS
     , module ModuleItem
     , module Number
@@ -41,6 +42,7 @@ import Language.SystemVerilog.AST.Decl as Decl
 import Language.SystemVerilog.AST.Description as Description
 import Language.SystemVerilog.AST.Expr as Expr
 import Language.SystemVerilog.AST.GenItem as GenItem
+import Language.SystemVerilog.AST.Identifier as Identifier
 import Language.SystemVerilog.AST.LHS as LHS
 import Language.SystemVerilog.AST.ModuleItem as ModuleItem
 import Language.SystemVerilog.AST.Number as Number

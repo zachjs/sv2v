@@ -20,12 +20,12 @@ convert =
 
 convertStmt :: Stmt -> Stmt
 convertStmt (DoWhile cond body) =
-    Block Seq "" [decl] [While cond' body']
+    Block Seq EmptyId [decl] [While cond' body']
     where
-        ident = "sv2v_do_while"
+        ident = packId "sv2v_do_while"
         typ = IntegerVector TLogic Unspecified []
         decl = Variable Local typ ident [] (RawNum 1)
         cond' = BinOp LogOr (Ident ident) cond
         asgn = Asgn AsgnOpEq Nothing (LHSIdent ident) (RawNum 0)
-        body' = Block Seq "" [] [asgn, body]
+        body' = Block Seq EmptyId [] [asgn, body]
 convertStmt other = other

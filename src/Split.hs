@@ -20,9 +20,9 @@ splitDescriptions (description : descriptions) itemsBefore =
     where
         (grouped, itemsAfter) = splitDescriptions descriptions itemsBefore
         name = case description of
-            Part _ _ _  _ x _ _ -> x
-            Package     _ x   _ -> x
-            Class       _ x _ _ -> x
+            Part _ _ _  _ x _ _ -> unpackId x
+            Package     _ x   _ -> unpackId x
+            Class       _ x _ _ -> unpackId x
         surrounded = surroundDescription itemsBefore description itemsAfter
 splitDescriptions [] _ = ([], [])
 

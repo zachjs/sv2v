@@ -23,7 +23,7 @@ isComment :: Description -> Bool
 isComment (PackageItem (Decl CommentDecl{})) = True
 isComment _ = False
 
-droppedKind :: Description -> Identifier
+droppedKind :: Description -> String
 droppedKind description =
     case description of
         Part _ _ Interface _ _ _ _ -> "interface"

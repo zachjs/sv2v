@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -28,6 +30,7 @@ import Convert.ExprUtils (dimensionsSize, endianCondRange, simplify)
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions $ partScoper
@@ -95,7 +98,7 @@ traverseExprM (Cast (Left (Implicit sg [])) expr) =
     -- `signed'(foo)` and `unsigned'(foo)` are syntactic sugar for the `$signed`
     -- and `$unsigned` system functions present in Verilog-2005
     traverseExprM $ Call (Ident fn) $ Args [expr] []
-    where fn = if sg == Signed then "$signed" else "$unsigned"
+    where fn = if sg == Signed then packId "$signed" else packId "$unsigned"
 traverseExprM (Cast (Left t) (Number (UnbasedUnsized bit))) =
     -- defer until this expression becomes explicit
     return $ Cast (Left t) (Number (UnbasedUnsized bit))
@@ -278,10 +281,10 @@ unescapedLength ('\\' : _ : rest) = 1 + unescapedLength rest
 unescapedLength (_        : rest) = 1 + unescapedLength rest
 
 -- type of a standard (non-member) function call
-typeofCall :: String -> Args -> ST Type
-typeofCall "$unsigned" (Args [e] []) = return $ typeOfSize Unsigned $ sizeof e
-typeofCall "$signed"   (Args [e] []) = return $ typeOfSize Signed   $ sizeof e
-typeofCall "$clog2"    (Args [_] []) =
+typeofCall :: Identifier -> Args -> ST Type
+typeofCall (isId "$unsigned" -> True) (Args [e] []) = return $ typeOfSize Unsigned $ sizeof e
+typeofCall (isId "$signed" -> True) (Args [e] []) = return $ typeOfSize Signed   $ sizeof e
+typeofCall (isId "$clog2" -> True) (Args [_] []) =
     return $ IntegerAtom TInteger Unspecified
 typeofCall fnName _ = typeof $ Ident fnName
 
@@ -453,3 +456,7 @@ makeExplicit (BinOpA op a e1 e2) =
 makeExplicit (UniOpA op a e) =
     UniOpA op a $ makeExplicit e
 makeExplicit other = other
+
+-- matches an identifier against a literal
+isId :: String -> Identifier -> Bool
+isId s = (== packId s)

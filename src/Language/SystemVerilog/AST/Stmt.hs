@@ -35,6 +35,7 @@ import Language.SystemVerilog.AST.Expr (Expr(Call, Ident, Nil), Args(..), Range,
 import Language.SystemVerilog.AST.LHS (LHS)
 import Language.SystemVerilog.AST.Op (AsgnOp(AsgnOpEq))
 import Language.SystemVerilog.AST.Type (Identifier)
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId, unpackId)
 
 data Stmt
     = StmtAttr Attr Stmt
@@ -68,7 +69,7 @@ instance Show Stmt where
     show (Block kw name decls stmts) =
         printf "%s%s\n%s\n%s" (show kw) header body (blockEndToken kw)
         where
-            header = if null name then "" else " : " ++ name
+            header = if nullId name then "" else " : " ++ unpackId name
             body = showBlock decls stmts
     show (Case u kw e cs) =
         printf "%s%s (%s)%s\n%s\nendcase" (showPad u) (show kw) (show e)
@@ -98,7 +99,7 @@ instance Show Stmt where
     show (RepeatL   e s) = printf "repeat (%s) %s" (show e) (show s)
     show (DoWhile   e s) = printf "do %s while (%s);" (show s) (show e)
     show (Forever     s) = printf "forever %s" (show s)
-    show (Foreach x i s) = printf "foreach (%s [ %s ]) %s" x (commas i) (show s)
+    show (Foreach x i s) = printf "foreach (%s [ %s ]) %s" x (commas $ map unpackId i) (show s)
     show (Return    e  ) = printf "return %s;" (show e)
     show (Timing    t s) = printf "%s%s" (show t) (showShortBranch s)
     show (Trigger   b x) = printf "->%s %s;" (if b then "" else ">") x
@@ -120,7 +121,7 @@ showAssign :: (LHS, AsgnOp, Expr) -> String
 showAssign (l, op, e) = (showPad l) ++ (showPad op) ++ (show e)
 
 showBranch :: Stmt -> String
-showBranch (Block Seq "" [] stmts@[CommentStmt{}, _]) =
+showBranch (Block Seq EmptyId [] stmts@[CommentStmt{}, _]) =
     '\n' : (indent $ show stmts)
 showBranch block@Block{} = ' ' : show block
 showBranch stmt = '\n' : (indent $ show stmt)
@@ -131,7 +132,7 @@ showBlockedBranch :: Stmt -> String
 showBlockedBranch stmt =
     showBranch $
     if danglingElse stmt
-        then Block Seq "" [] [stmt]
+        then Block Seq EmptyId [] [stmt]
         else stmt
 
 danglingElse :: Stmt -> Bool
@@ -144,7 +145,7 @@ danglingElse s = case s of
     Foreach _ _ subStmt -> danglingElse subStmt
     Timing  _   subStmt -> danglingElse subStmt
     StmtAttr  _ subStmt -> danglingElse subStmt
-    Block Seq "" [] [CommentStmt{}, subStmt] -> danglingElse subStmt
+    Block Seq EmptyId [] [CommentStmt{}, subStmt] -> danglingElse subStmt
     _ -> False
 
 showElseBranch :: Stmt -> String
@@ -351,7 +352,7 @@ instance Show BlockKW where
     show Seq = "begin"
     show Par = "fork"
 
-blockEndToken :: BlockKW -> Identifier
+blockEndToken :: BlockKW -> String
 blockEndToken Seq = "end"
 blockEndToken Par = "join"
 

@@ -23,9 +23,9 @@ convertStmt (Foreach x idxs stmt) =
     (foldl (.) id $ map toLoop $ zip [1..] idxs) stmt
     where
         toLoop :: (Integer, Identifier) -> (Stmt -> Stmt)
-        toLoop (_, "") = id
+        toLoop (_, EmptyId) = id
         toLoop (d, i) =
-            Block Seq "" [idxDecl] . pure .
+            Block Seq EmptyId [idxDecl] . pure .
                 For [(LHSIdent i, queryFn FnLeft)] cmp [incr]
             where
                 queryFn f = DimFn f (Right $ Ident x) (RawNum d)
