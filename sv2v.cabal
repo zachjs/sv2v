@@ -36,6 +36,7 @@ executable sv2v
     , githash >= 0.1.3.1
     , hashable >= 1.2.7
     , mtl >= 2.2.2
+    , text >= 1.2.3
     , vector >= 0.12.0.2
   other-modules:
     -- SystemVerilog modules
@@ -130,7 +131,7 @@ executable sv2v
     -O3
     -threaded
     -rtsopts
-    "-with-rtsopts=-N -A32m"
+    "-with-rtsopts=-N4 -qn4 -A64m"
     -funbox-strict-fields
     -Wall
     -Wno-incomplete-uni-patterns
