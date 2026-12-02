@@ -37,7 +37,7 @@ convertStmt (For inits cond incrs@(_ : _ : _) stmt) =
 
 -- for loop with no initializations
 convertStmt (For [] cond incrs stmt) =
-    Block Seq "" [dummyDecl Nil] $ pure $
+    Block Seq EmptyId [dummyDecl Nil] $ pure $
     For [(LHSIdent dummyIdent, RawNum 0)] cond incrs stmt
 
 -- for loop with no incrementations
@@ -49,7 +49,7 @@ convertStmt (For inits cond [] stmt) =
 
 -- for loop with multiple initializations
 convertStmt (For inits@(_ : _ : _) cond incrs@[_] stmt) =
-    Block Seq "" [] $
+    Block Seq EmptyId [] $
         (map asgnStmt $ init inits) ++
         [For [last inits] cond incrs stmt]
 
@@ -59,7 +59,7 @@ asgnStmt :: (LHS, Expr) -> Stmt
 asgnStmt = uncurry $ Asgn AsgnOpEq Nothing
 
 dummyIdent :: Identifier
-dummyIdent = "_sv2v_dummy"
+dummyIdent = packId "_sv2v_dummy"
 
 dummyDecl :: Expr -> Decl
 dummyDecl = Variable Local (IntegerAtom TInteger Unspecified) dummyIdent []

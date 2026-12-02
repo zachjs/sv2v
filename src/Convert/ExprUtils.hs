@@ -54,9 +54,11 @@ simplifyStep (MuxA a (Number n) e1 e2) =
         Just _ -> e1
         Nothing -> MuxA a (Number n) e1 e2
 
-simplifyStep (Call (Ident "$clog2") (Args [SizDec k] [])) =
-    simplifyStep $ Call (Ident "$clog2") (Args [RawNum k] [])
-simplifyStep (Call (Ident "$clog2") (Args [Dec k] [])) =
+simplifyStep (Call (Ident f) (Args [SizDec k] []))
+    | f == packId "$clog2" =
+    simplifyStep $ Call (Ident f) (Args [RawNum k] [])
+simplifyStep (Call (Ident f) (Args [Dec k] []))
+    | f == packId "$clog2" =
     toDec $ clog2 k
     where
         clog2Help :: Integer -> Integer -> Integer

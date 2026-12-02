@@ -47,7 +47,7 @@ convertModuleItem (MIPackageItem (Function ml t f decls stmtsOrig)) =
         convertReturn :: Stmt -> Stmt
         convertReturn (Return Nil) = Return Nil
         convertReturn (Return e) =
-            Block Seq "" []
+            Block Seq (packId "") []
             [ asgn f e
             , Return Nil
             ]
@@ -87,23 +87,23 @@ addJumpStateDeclTF decls stmts =
     else
         (decls, map (traverseNestedStmts removeJumpState) stmts)
     where
-        dummyStmt = Block Seq "" decls stmts
+        dummyStmt = Block Seq (packId "") decls stmts
         writesJumpState f = elem jumpState $ execWriter $
             collectNestedStmtsM f dummyStmt
         declares = writesJumpState $ collectStmtDeclsM collectVarM
         uses = writesJumpState $
             collectStmtExprsM $ collectNestedExprsM collectExprIdentM
-        collectVarM :: Decl -> Writer [String] ()
+        collectVarM :: Decl -> Writer [Identifier] ()
         collectVarM (Variable Local _ ident _ _) = tell [ident]
         collectVarM _ = return ()
-        collectExprIdentM :: Expr -> Writer [String] ()
+        collectExprIdentM :: Expr -> Writer [Identifier] ()
         collectExprIdentM (Ident ident) = tell [ident]
         collectExprIdentM _ = return ()
 addJumpStateDeclStmt :: Stmt -> Stmt
 addJumpStateDeclStmt stmt =
     if null decls
         then stmt'
-        else Block Seq "" decls [stmt']
+        else Block Seq (packId "") decls [stmt']
     where (decls, [stmt']) = addJumpStateDeclTF [] [stmt]
 
 removeJumpState :: Stmt -> Stmt
@@ -115,8 +115,8 @@ removeJumpState other = other
 
 convertStmts :: [Stmt] -> State Info [Stmt]
 convertStmts stmts = do
-    res <- convertStmt $ Block Seq "" [] stmts
-    let Block Seq "" [] stmts' = res
+    res <- convertStmt $ Block Seq (packId "") [] stmts
+    let Block Seq EmptyId [] stmts' = res
     return stmts'
 
 
@@ -140,7 +140,7 @@ usesIdent x expr =
 simpleLoopVar :: [(LHS, Expr)] -> Expr -> [(LHS, AsgnOp, Expr)] -> Identifier
 simpleLoopVar (SimpleLoopInits var1) comp (SimpleLoopIncrs var3)
     | var1 == var3, getAny $ execWriter $ usesIdent var1 comp = var1
-simpleLoopVar _ _ _ = ""
+simpleLoopVar _ _ _ = packId ""
 
 -- rewrites the given statement, and returns the type of any unfinished jump
 convertStmt :: Stmt -> State Info Stmt
@@ -153,12 +153,12 @@ convertStmt (Block Par x decls stmts) = do
     modify $ \s -> s { sJumpAllowed = jumpAllowed }
     return $ Block Par x decls stmts'
 
-convertStmt (Block Seq ""
+convertStmt (Block Seq EmptyId
     decls@[CommentDecl{}, Variable Local _ var0 [] Nil]
     [comment@CommentStmt{}, For inits comp incr stmt])
-    | var1@(_ : _) <- simpleLoopVar inits comp incr, var0 == var1 =
+    | var1 <- simpleLoopVar inits comp incr, not (nullId var1), var0 == var1 =
     convertLoop (Just var1) loop comp incr stmt
-        >>= return . Block Seq "" decls . (comment :) . pure
+        >>= return . Block Seq (packId "") decls . (comment :) . pure
     where
         loop c i s = For inits c i s
 
@@ -180,7 +180,7 @@ convertStmt (Block Seq x decls stmts) =
             if currHasJump && not (null ss)
             then do
                 let comp = BinOp Eq (Ident jumpState) jsNone
-                let stmt = Block Seq "" [] ss'
+                let stmt = Block Seq (packId "") [] ss'
                 return [s', If NoCheck comp stmt Null]
             else do
                 return $ s' : ss'
@@ -200,7 +200,7 @@ convertStmt (Case unique kw expr cases) = do
     return $ Case unique kw expr cases'
 
 convertStmt (For inits comp incr stmt)
-    | var@(_ : _) <- simpleLoopVar inits comp incr =
+    | var <- simpleLoopVar inits comp incr, not (nullId var) =
     convertLoop (Just var) loop comp incr stmt
     where
         loop c i s = For inits c i s
@@ -288,7 +288,7 @@ convertLoop localInfo loop comp incr stmt = do
     assertMsg (origLoopDepth + 1 == afterLoopDepth) "loop depth invariant failed"
     modify $ \s -> s { sLoopDepth = origLoopDepth }
 
-    let useBreakVar = local && not (null localVar)
+    let useBreakVar = local && not (nullId localVar)
     let breakVarDeclRaw = Variable Local (TypeOf $ Ident localVar) breakVar [] Nil
     let breakVarDecl = if useBreakVar then breakVarDeclRaw else CommentDecl "no-op"
     let updateBreakVar = if useBreakVar then asgn breakVar $ Ident localVar else Null
@@ -300,15 +300,15 @@ convertLoop localInfo loop comp incr stmt = do
                         else Null
     let comp' = if local then comp else BinOp LogAnd comp keepRunning
     let incr' = if local then incr else map (stubIncr keepRunning) incr
-    let body = Block Seq "" [] $
+    let body = Block Seq (packId "") [] $
                 [ asgn jumpState jsNone
                 , stmt'
                 ]
     let body' = if local
                     then If NoCheck keepRunning
-                            (Block Seq "" [] [body, updateBreakVar]) Null
+                            (Block Seq (packId "") [] [body, updateBreakVar]) Null
                     else body
-    let jsStackIdent = jumpState ++ "_" ++ show origLoopDepth
+    let jsStackIdent = jumpState <> packId ("_" ++ show origLoopDepth)
     let jsStackDecl = Variable Local jumpStateType jsStackIdent []
                         (Ident jumpState)
     let jsStackRestore = If NoCheck
@@ -324,13 +324,13 @@ convertLoop localInfo loop comp incr stmt = do
         if not afterHasJump then
             loop comp incr stmt'
         else if origLoopDepth == 0 then
-            Block Seq "" [ breakVarDecl ]
+            Block Seq (packId "") [ breakVarDecl ]
                 [ loop comp' incr' body'
                 , pushBreakVar
                 , jsCheckReturn
                 ]
         else
-            Block Seq ""
+            Block Seq (packId "")
                 [ breakVarDecl, jsStackDecl ]
                 [ loop comp' incr' body'
                 , pushBreakVar
@@ -338,7 +338,7 @@ convertLoop localInfo loop comp incr stmt = do
                 ]
 
     where
-        breakVar = "_sv2v_value_on_break"
+        breakVar = packId "_sv2v_value_on_break"
         local = localInfo /= Nothing
         Just localVar = localInfo
 
@@ -355,8 +355,8 @@ stubIncr keepRunning (lhs, op, expr) =
 jumpStateType :: Type
 jumpStateType = IntegerVector TBit Unspecified [(RawNum 1, RawNum 0)]
 
-jumpState :: String
-jumpState = "_sv2v_jump"
+jumpState :: Identifier
+jumpState = packId "_sv2v_jump"
 
 jsVal :: Integer -> Expr
 jsVal n = Number $ Based 2 False Binary n 0

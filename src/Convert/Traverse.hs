@@ -220,16 +220,16 @@ traverseSinglyNestedStmtsM :: Monad m => MapperM m Stmt -> MapperM m Stmt
 traverseSinglyNestedStmtsM fullMapper = cs
     where
         cs (StmtAttr a stmt) = fullMapper stmt >>= return . StmtAttr a
-        cs (Block _ "" [] []) = return Null
-        cs (Block _ "" [] [CommentStmt{}]) = return Null
-        cs (Block _ "" [] [stmt]) = fullMapper stmt
-        cs (Block _ "" [CommentDecl{}] []) = return Null
+        cs (Block _ EmptyId [] []) = return Null
+        cs (Block _ EmptyId [] [CommentStmt{}]) = return Null
+        cs (Block _ EmptyId [] [stmt]) = fullMapper stmt
+        cs (Block _ EmptyId [CommentDecl{}] []) = return Null
         cs (Block Seq name decls stmts) = do
             stmts' <- mapM fullMapper stmts
             return $ Block Seq name decls $ concatMap explode stmts'
             where
                 explode :: Stmt -> [Stmt]
-                explode (Block Seq "" [] ss) = ss
+                explode (Block Seq EmptyId [] ss) = ss
                 explode other = [other]
         cs (Block kw name decls stmts) =
             mapM fullMapper stmts >>= return . Block kw name decls
@@ -935,9 +935,9 @@ traverseTypeExprsM exprMapper =
         -- appropriately resolved to the corresponding interface instance
         typeMapper (TypedefRef expr) = do
             let Dot inn typ = expr
-            let wrap = Dot inn "*"
+            let wrap = Dot inn (packId "*")
             wrap' <- exprMapper wrap
-            let Dot inn' "*" = wrap'
+            let Dot inn' _ = wrap'
             return $ TypedefRef $ Dot inn' typ
         typeMapper (CSAlias ps pm xx rs) = do
             vals' <- mapM typeOrExprMapper $ map snd pm

@@ -1,3 +1,4 @@
+{-# LANGUAGE MagicHash, BangPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -17,6 +18,9 @@ module Language.SystemVerilog.Parser.Preprocess
 import Control.Monad (when)
 import Control.Monad.Except
 import Control.Monad.State.Strict
+import qualified Data.Text as T
+import Data.List (foldl')
+import GHC.Exts (isTrue#, reallyUnsafePtrEquality#)
 import Data.Char (ord)
 import Data.List (tails, isPrefixOf, findIndex, intercalate)
 import Data.Maybe (isJust, fromJust)
@@ -30,14 +34,57 @@ import qualified Data.Map.Strict as Map
 import Language.SystemVerilog.Parser.Tokens (Position(..))
 
 type Env = Map.Map String (String, [(String, Maybe String)])
-type Contents = [(Char, Position)]
+-- preprocessed text, as runs of characters each starting at a given position;
+-- a run never spans a newline and each of its characters is positioned
+-- directly after the previous one, so per-character positions are implicit
+type Contents = [(Position, T.Text)]
+
+-- accumulator for the preprocessor output
+data Out = Out
+    { outDone :: [(Position, T.Text)] -- completed runs (in reverse)
+    , outNext :: !Position -- position expected for the next char in this run
+    , outStart :: !Position -- position of the first char in this run
+    , outRev :: String -- chars of the current run (in reverse)
+    }
+
+emptyOut :: Out
+emptyOut = Out [] noPosition noPosition []
+
+noPosition :: Position
+noPosition = Position "" (-1) (-1)
+
+samePosition :: Position -> Position -> Bool
+samePosition (Position f1 l1 c1) (Position f2 l2 c2) =
+    l1 == l2 && c1 == c2 &&
+        (isTrue# (reallyUnsafePtrEquality# f1 f2) || f1 == f2)
+
+flushOut :: Out -> Out
+flushOut out@(Out done _ start rev)
+    | null rev = out
+    | otherwise = txt `seq` Out ((start, txt) : done) noPosition noPosition []
+    where txt = T.pack $ reverse rev
+
+pushOut :: Char -> Position -> Out -> Out
+pushOut c p out =
+    if c == '\n' then flushOut out' else out'
+    where
+        cont = not (null $ outRev out) && samePosition (outNext out) p
+        Out done _ start rev = if cont then out else flushOut out
+        out' = Out done (advance p c) (if cont then start else p) (c : rev)
+
+-- the characters in the output so far
+outString :: Out -> String
+outString = concatMap (T.unpack . snd) . reverse . outDone . flushOut
+
+outContents :: Out -> Contents
+outContents = reverse . outDone . flushOut
 
 type PPS = StateT PP (ExceptT String IO)
 
 data PP = PP
     { ppInput        :: String -- current input string
-    , ppOutput       :: [(Char, Position)] -- preprocessor output (in reverse)
-    , ppPosition     :: Position -- current file position
+    , ppOutput       :: {-# NOUNPACK #-} !Out -- preprocessor output
+    , ppPosition     :: {-# NOUNPACK #-} !Position -- current file position
     , ppFilePath     :: FilePath -- currently active filename
     , ppEnv          :: Env -- active macro definitions
     , ppCondStack    :: [Level] -- if-else cascade state
@@ -85,7 +132,7 @@ preprocess includePaths env path = do
     contents <- liftIO $ loadFile path
     let initialState = PP
             { ppInput        = contents
-            , ppOutput       = []
+            , ppOutput       = emptyOut
             , ppPosition     = Position path 1 1
             , ppFilePath     = path
             , ppEnv          = env
@@ -96,7 +143,7 @@ preprocess includePaths env path = do
             }
     finalState <- execStateT (preprocessInput >> checkConds) initialState
     let env' = ppEnv finalState
-    let output = reverse $ ppOutput finalState
+    let output = outContents $ ppOutput finalState
     return (env', output)
 
 checkConds :: PPS ()
@@ -113,7 +160,8 @@ annotate :: FilePath -> ExceptT String IO Contents
 annotate path = do
     contents <- liftIO $ loadFile path
     let positions = scanl advance (Position path 1 1) contents
-    return $ zip contents positions
+    return $ outContents $ foldl' (\o (c, p) -> pushOut c p o) emptyOut $
+        zip contents positions
 
 -- read in the given file
 loadFile :: FilePath -> IO String
@@ -155,15 +203,15 @@ setInput x = modify $ \s -> s { ppInput = x }
 getInput :: PPS String
 getInput = gets ppInput
 -- output accessors
-setOutput :: [(Char, Position)] -> PPS ()
-setOutput x = modify $ \s -> s { ppOutput = x }
-getOutput :: PPS [(Char, Position)]
+setOutput :: Out -> PPS ()
+setOutput x = modify' $ \s -> s { ppOutput = x }
+getOutput :: PPS Out
 getOutput = gets ppOutput
 -- position accessors
 getPosition :: PPS Position
 getPosition = gets ppPosition
 setPosition :: Position -> PPS ()
-setPosition x = modify $ \s -> s { ppPosition = x }
+setPosition x = modify' $ \s -> s { ppPosition = x }
 -- file path accessors
 getFilePath :: PPS FilePath
 getFilePath = gets ppFilePath
@@ -274,7 +322,7 @@ takeIdentifierFollow firstPass = do
             outputOrig <- getOutput
             condStackOrig <- getCondStack
             -- process this chunk of the identifier
-            setOutput []
+            setOutput emptyOut
             setCondStack []
             () <- action
             outputIdent <- getOutput
@@ -282,7 +330,7 @@ takeIdentifierFollow firstPass = do
             setOutput outputOrig
             setCondStack condStackOrig
             -- move on to the next chunk
-            let ident = reverse $ map fst outputIdent
+            let ident = outString outputIdent
             identFollow <- takeIdentifierFollow False
             return $ ident ++ identFollow
 
@@ -633,7 +681,7 @@ consumeMany = do
     let (content, rest) = break (flip elem stopChars) str
     let positions = scanl advance pos content
     output <- getOutput
-    setOutput $ (reverse $ zip content positions) ++ output
+    setOutput $ foldl' (\o (c, p) -> pushOut c p o) output (zip content positions)
     setBuffer (rest, last positions)
     where stopChars = ['`', '"', '/']
 
@@ -896,13 +944,13 @@ lineLookahead = do
     condStackOrig <- getCondStack
     inputOrig <- getInput
     -- process the line
-    setOutput []
+    setOutput emptyOut
     setCondStack []
     setInput line
     preprocessInput
     outputAfter <- getOutput
     -- add in the new characters
-    let newChars = reverse $ map fst outputAfter
+    let newChars = outString outputAfter
     setInput $ newChars ++ inputOrig
     -- restore the previous state
     setOutput outputOrig
@@ -916,7 +964,7 @@ preprocessString str = do
     condStackOrig <- getCondStack
     bufferOrig <- getBuffer
     -- process the line
-    setOutput []
+    setOutput emptyOut
     setCondStack []
     setInput str
     preprocessInput
@@ -926,7 +974,7 @@ preprocessString str = do
     setOutput outputOrig
     setCondStack condStackOrig
     -- get the result characters
-    return $ reverse $ map fst outputAfter
+    return $ outString outputAfter
 
 -- update the position in the preprocessor state according to the movement of
 -- the given character
@@ -940,7 +988,9 @@ advancePosition _ = do
 
 -- advances position for multiple characters
 advancePositions :: String -> PPS ()
-advancePositions = mapM_ advancePosition
+advancePositions str = do
+    pos <- getPosition
+    setPosition $! foldl' advance pos str
 
 -- update the given position based on the movement of the given character
 advance :: Position -> Char -> Position
@@ -953,18 +1003,28 @@ pushChar c p = do
     condStack <- map cfCond <$> getCondStack
     when (all (== CurrentlyTrue) condStack) $ do
         output <- getOutput
-        setOutput $ (c, p) : output
+        setOutput $ pushOut c p output
 
 -- adds a sequence of characters all at the same given position
 pushChars :: String -> Position -> PPS ()
 pushChars s p = mapM_ (flip pushChar p) s
+
+-- the offset of the first occurrence of the pattern in the string, if any
+findPattern :: String -> String -> Maybe Int
+findPattern pat = go 0
+    where
+        go :: Int -> String -> Maybe Int
+        go !i str@(_ : rest)
+            | pat `isPrefixOf` str = Just i
+            | otherwise = go (i + 1) rest
+        go _ [] = Nothing
 
 -- search for a pattern in the input and remove remove characters up to and
 -- including the first occurrence of the pattern
 removeThrough :: String -> PPS ()
 removeThrough pat = do
     str <- getInput
-    case findIndex (isPrefixOf pat) (tails str) of
+    case findPattern pat str of
         Nothing ->
             if pat == "\n"
                 then setInput ""

@@ -1,3 +1,5 @@
+{-# LANGUAGE ViewPatterns #-}
+{-# LANGUAGE PatternSynonyms #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -17,6 +19,7 @@ import Convert.ExprUtils
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 type StructInfo = (Type, [(Identifier, Range)])
 
@@ -275,7 +278,7 @@ convertExpr scopes struct@(Struct _ fields []) (Pattern itemsOrig) =
             else if valueByIndex /= Nothing then
                 fromJust valueByIndex
             else
-                scopedError scopes $ "couldn't find field '" ++ fieldName ++
+                scopedError scopes $ "couldn't find field '" ++ unpackId fieldName ++
                     "' from struct definition " ++ show struct ++
                     " in struct pattern " ++ show (Pattern itemsOrig)
             where
@@ -359,7 +362,11 @@ fallbackType scopes e =
                 Just (_, _, typ) -> typ
 
 pattern MakeSigned :: Expr -> Expr
-pattern MakeSigned e = Call (Ident "$signed") (Args [e] [])
+pattern MakeSigned e <- Call (Ident ((== signedName) -> True)) (Args [e] [])
+    where MakeSigned e = Call (Ident signedName) (Args [e] [])
+
+signedName :: Identifier
+signedName = packId "$signed"
 
 -- converting LHSs by looking at the innermost types first
 convertLHS :: LHS -> Scoper Type (Type, LHS)
@@ -546,7 +553,7 @@ lookupFieldInfo scopes struct base fieldName =
         dims = snd $ typeRanges fieldType
         Just (_, unstructRanges) = convertStruct struct
         Just bounds = lookup fieldName unstructRanges
-        err = scopedError scopes $ "field '" ++ fieldName ++ "' not found in "
+        err = scopedError scopes $ "field '" ++ unpackId fieldName ++ "' not found in "
                 ++ show struct ++ ", in expression "
                 ++ show (Dot base fieldName)
         isHier = lookupElem scopes (Dot base fieldName) /= Nothing
@@ -559,7 +566,7 @@ convertCall scopes fn (Args pnArgs kwArgs) =
         Just fnLHS = exprToLHS fn
         pnArgs' = map (convertArg fnLHS) $ zip idxs pnArgs
         kwArgs' = map (convertArg fnLHS) kwArgs
-        idxs = map show ([0..] :: [Int])
+        idxs = map (packId . show) ([0..] :: [Int])
         convertArg :: LHS -> (Identifier, Expr) -> (Identifier, Expr)
         convertArg lhs (x, e) =
             (x, e')

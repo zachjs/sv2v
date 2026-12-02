@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -37,6 +39,7 @@ import Convert.ExprUtils
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions convertDescription
@@ -57,7 +60,7 @@ traverseDeclM decl = do
             e' <- traverseExprM e
             exitStmt
             details <- lookupLocalIdentM x
-            if isPrefixOf "sv2v_cast_" x && details /= Nothing
+            if isPrefixOfId (packId "sv2v_cast_") x && details /= Nothing
                 then return $ Variable Local t DuplicateTag [] Nil
                 else do
                     insertElem x ()
@@ -75,7 +78,11 @@ traverseDeclM decl = do
     traverseDeclExprsM traverseExprM decl'
 
 pattern DuplicateTag :: Identifier
-pattern DuplicateTag = ":duplicate_cast_to_be_removed:"
+pattern DuplicateTag <- ((== duplicateTag) -> True)
+    where DuplicateTag = duplicateTag
+
+duplicateTag :: Identifier
+duplicateTag = packId ":duplicate_cast_to_be_removed:"
 
 dropDuplicateCaster :: ModuleItem -> ModuleItem
 dropDuplicateCaster (MIPackageItem (Function _ _ DuplicateTag _ _)) =
@@ -174,20 +181,20 @@ castFn :: Identifier -> Expr -> Bool -> ModuleItem
 castFn name size signed =
     MIPackageItem $ Function Automatic t name [decl] [stmt]
     where
-        inp = "inp"
+        inp = packId "inp"
         t = castType size signed
         decl = Variable Input t inp [] Nil
         stmt = Asgn AsgnOpEq Nothing (LHSIdent name) (Ident inp)
 
-castFnName :: Expr -> Bool -> String
+castFnName :: Expr -> Bool -> Identifier
 castFnName size signed =
-    "sv2v_cast_" ++ sizeStr ++ suffix
+    packId ("sv2v_cast_" ++ sizeStr) <> suffix
     where
         sizeStr = case size of
             Number n -> show v
                 where Just v = numberToInteger n
             _ -> shortHash size
-        suffix = if signed then "_signed" else ""
+        suffix = if signed then packId "_signed" else EmptyId
 
 castDecl :: Bool -> Identifier -> Expr -> Expr -> Bool -> Decl
 castDecl useVar name value size signed =
@@ -196,7 +203,7 @@ castDecl useVar name value size signed =
         else Param Localparam t name value
     where t = castType size signed
 
-castDeclName :: Int -> SC String
+castDeclName :: Int -> SC Identifier
 castDeclName counter = do
     details <- lookupElemM name
     if details == Nothing
@@ -205,12 +212,12 @@ castDeclName counter = do
     where
         name = if counter == 0
             then prefix
-            else prefix ++ '_' : show counter
-        prefix = "sv2v_tmp_cast"
+            else prefix <> packId ("_" ++ show counter)
+        prefix = packId "sv2v_tmp_cast"
 
 -- track whether procedural casts should use variables
 withinStmtKey :: Identifier
-withinStmtKey = ":within_stmt:"
+withinStmtKey = packId ":within_stmt:"
 withinStmt :: SC Bool
 withinStmt = fmap isJust $ lookupElemM withinStmtKey
 enterStmt :: SC ()

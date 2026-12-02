@@ -126,7 +126,7 @@ asVar scopes expr = do
         else Nothing
 
 visible :: [Access] -> Bool
-visible = not . elem (Access "" Nil)
+visible = not . elem (Access EmptyId Nil)
 
 -- lookup an expression as a hoist-able constant
 asConst :: Scopes Kind -> Expr -> Maybe Expr
@@ -222,7 +222,7 @@ ports = filter ((/= Local) . snd) . map port
 
 port :: Decl -> PortDir
 port (Variable d _ x _ _) = (x, d)
-port _ = ("", Local)
+port _ = (EmptyId, Local)
 
 -- get a list of non-local variables referenced within a module item, and
 -- whether or not this module item references any functions which themselves
@@ -239,7 +239,7 @@ findNonLocals item = do
     return (getAny anys, nonLocals)
 
 triggerIdent :: Identifier
-triggerIdent = "_sv2v_0"
+triggerIdent = packId "_sv2v_0"
 
 triggerDecl :: ModuleItem
 triggerDecl = MIPackageItem $ Decl $ Variable Local t triggerIdent [] Nil
@@ -254,4 +254,4 @@ triggerStmt = If NoCheck (Ident triggerIdent) Null Null
 addTriggerStmt :: Stmt -> Stmt
 addTriggerStmt (Block Seq name decls stmts) =
     Block Seq name decls $ triggerStmt : stmts
-addTriggerStmt stmt = Block Seq "" [] [triggerStmt, stmt]
+addTriggerStmt stmt = Block Seq EmptyId [] [triggerStmt, stmt]

@@ -25,6 +25,7 @@ import Language.SystemVerilog.AST.Attr (Attr)
 import Language.SystemVerilog.AST.Decl (Decl(CommentDecl))
 import Language.SystemVerilog.AST.Stmt (Stmt)
 import Language.SystemVerilog.AST.Type (Type, Identifier, pattern UnknownType)
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId, unpackId)
 import {-# SOURCE #-} Language.SystemVerilog.AST.ModuleItem (ModuleItem)
 
 data Description
@@ -48,7 +49,7 @@ instance Show Description where
         where
             portsStr = if null ports
                 then ""
-                else " " ++ indentedParenList ports
+                else " " ++ indentedParenList (map unpackId ports)
             bodyStr = indent $ unlines' $ map show items
     show (Package lifetime name items) =
         printf "package %s%s;\n%s\nendpackage"
@@ -103,7 +104,7 @@ instance Show PackageItem where
         printf "import %s %s%s %s %s(%s);"
             (show spec) (showPad prop) aliasStr protoStr name declsStr
         where
-            aliasStr = if null alias then "" else alias ++ " = "
+            aliasStr = if nullId alias then "" else unpackId alias ++ " = "
             protoStr =
                 if typ == UnknownType
                     then "task"
@@ -114,11 +115,11 @@ instance Show PackageItem where
                     else "\n\t" ++ showDecls decls ++ "\n"
     show (DPIExport spec alias kw name) =
         printf "export %s %s%s %s;" (show spec) aliasStr (show kw) name
-        where aliasStr = if null alias then "" else alias ++ " = "
+        where aliasStr = if nullId alias then "" else unpackId alias ++ " = "
 
 showWildcard :: Identifier -> String
-showWildcard "" = "*"
-showWildcard x = x
+showWildcard EmptyId = "*"
+showWildcard x = unpackId x
 
 data PartKW
     = Module

@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -18,6 +20,7 @@ module Convert.Inside (convert) where
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 import Control.Monad.Writer
 import Data.Maybe (fromMaybe)
@@ -51,14 +54,14 @@ convertExpr other = other
 convertStmt :: Stmt -> Stmt
 convertStmt (Case u CaseInside expr items) =
     if hasSideEffects expr then
-        Block Seq "" [decl] [stmt]
+        Block Seq EmptyId [decl] [stmt]
     else
         foldr ($) defaultStmt $
         map (uncurry $ If NoCheck) $
         zip comps stmts
     where
         -- evaluate expressions with side effects once
-        tmp = "sv2v_temp_" ++ shortHash expr
+        tmp = packId "sv2v_temp_" <> packId (shortHash expr)
         decl = Variable Local (TypeOf expr) tmp [] expr
         stmt = convertStmt (Case u CaseInside (Ident tmp) items)
         -- underlying inside case elaboration

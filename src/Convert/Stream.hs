@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -11,6 +13,7 @@ import Control.Monad (zipWithM)
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions convertDescription
@@ -47,7 +50,7 @@ traverseModuleItemM :: ModuleItem -> Scoper () ModuleItem
 traverseModuleItemM (Assign opt lhs (Stream StreamL chunk exprs)) =
     injectItem (MIPackageItem func) >> return (Assign opt lhs expr')
     where
-        fnName = streamerFuncName $ shortHash (lhs, chunk, exprs)
+        fnName = streamerFuncName $ packId $ shortHash (lhs, chunk, exprs)
         t = TypeOf $ lhsToExpr lhs
         arg = Concat exprs
         func = streamerFunc fnName chunk (TypeOf arg) t
@@ -93,7 +96,7 @@ traverseExprM expr = traverseSinglyNestedExprsM traverseExprM expr
 
 traverseCall :: Expr -> [Expr] -> Scoper () [Expr]
 traverseCall fn = zipWithM wrapper ([0..] :: [Int])
-    where wrapper = traverseCallArg . TypeOf . Dot fn . show
+    where wrapper = traverseCallArg . TypeOf . Dot fn . packId . show
 
 -- task and function arguments are "assignment-like contexts"
 traverseCallArg :: Type -> Expr -> Scoper () Expr
@@ -106,7 +109,7 @@ traverseCallArg t expr@(Stream op _ _) = do
             let Variable _ _ _ _ expr' = decl'
             return expr'
     where
-        tmp = "_arg_tmp_" ++ shortHash (t, expr)
+        tmp = packId "_arg_tmp_" <> packId (shortHash (t, expr))
         decl = Variable Local t tmp [] expr
 traverseCallArg _ arg = traverseExprM arg
 
@@ -115,9 +118,9 @@ streamerFunc :: Identifier -> Expr -> Type -> Type -> PackageItem
 streamerFunc fnName chunk rawInType rawOutType =
     Function Automatic outType fnName [decl] [stmt]
     where
-        decl = Variable Input inType "inp" [] Nil
+        decl = Variable Input inType (packId "inp") [] Nil
         lhs = LHSIdent fnName
-        expr = Stream StreamL chunk [Ident "inp"]
+        expr = Stream StreamL chunk [Ident (packId "inp")]
         stmt = traverseAsgn (lhs, expr) (Asgn AsgnOpEq Nothing)
 
         inType = sizedType rawInType
@@ -127,12 +130,12 @@ streamerFunc fnName chunk rawInType rawOutType =
             where hi = BinOp Sub (DimsFn FnBits $ Left t) (RawNum 1)
 
 streamerFuncName :: Identifier -> Identifier
-streamerFuncName = (++) "_sv2v_strm_"
+streamerFuncName = (<>) (packId "_sv2v_strm_")
 
 -- produces a block corresponding to the given leftward streaming concatenation
 streamerBlock :: Expr -> Expr -> Expr -> (LHS -> Expr -> Stmt) -> LHS -> Expr -> Stmt
 streamerBlock chunk inSize outSize asgn output input =
-    Block Seq ""
+    Block Seq EmptyId
     [ Variable Local t inp [] input
     , Variable Local t out [] Nil
     , Variable Local (IntegerAtom TInteger Unspecified) idx [] Nil
@@ -146,9 +149,9 @@ streamerBlock chunk inSize outSize asgn output input =
         hi = BinOp Sub inSize (RawNum 1)
         t = IntegerVector TLogic Unspecified [(hi, lo)]
         name = streamerBlockName chunk inSize
-        inp = name ++ "_inp"
-        out = name ++ "_out"
-        idx = name ++ "_idx"
+        inp = name <> packId "_inp"
+        out = name <> packId "_out"
+        idx = name <> packId "_idx"
         -- main chunk loop
         inits = [(LHSIdent idx, lo)]
         cmp = BinOp Le (Ident idx) (BinOp Sub inSize chunk)
@@ -167,7 +170,7 @@ streamerBlock chunk inSize outSize asgn output input =
 
 streamerBlockName :: Expr -> Expr -> Identifier
 streamerBlockName chunk size =
-    "_sv2v_strm_" ++ shortHash (chunk, size)
+    packId "_sv2v_strm_" <> packId (shortHash (chunk, size))
 
 -- pad or truncate the right side of an expression
 resize :: Expr -> Expr -> Expr -> Expr

@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -28,6 +30,7 @@ import Data.Monoid (Any(Any), getAny)
 import Convert.Package (inject, prefixItems)
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 type Part = [ModuleItem]
 type Parts = Map.Map Identifier Part
@@ -75,7 +78,7 @@ convertModuleItem parts (Instance moduleName params instanceName ds bindings) =
         -- inline the necessary portions of the module alongside the selected
         -- extension declarations
         stubItems = inlineConstants blockName params moduleItems extensionDecls
-        blockName = "sv2v_uu_" ++ instanceName
+        blockName = packId "sv2v_uu_" <> instanceName
 
 convertModuleItem _ other = convertModuleItem' other
 
@@ -94,7 +97,7 @@ inlineConstants blockName params moduleItems =
                 Just val -> e'
                     where Right e' = val
                 Nothing -> e
-            where xOrig = drop (length blockName + 1) x
+            where xOrig = mapId (drop (lengthId blockName + 1)) x
         overrideParam decl = decl
 
 -- convert a port binding and produce a list of needed extension decls
@@ -110,13 +113,13 @@ convertBinding blockName (portName, expr) =
 replaceBindingExpr :: Identifier -> Identifier -> Expr -> Writer [Decl] Expr
 replaceBindingExpr blockName portName (PortTaggedUU v k) = do
     tell [extensionDecl portBit]
-    return $ Ident $ blockName ++ "_" ++ extensionDeclName portBit
+    return $ Ident $ blockName <> packId "_" <> extensionDeclName portBit
     where portBit = (portName, bitForBased v k)
 replaceBindingExpr _ _ other = return other
 
 -- standardized name format for the synthetic declarations below
 extensionDeclName :: PortBit -> Identifier
-extensionDeclName (portName, bit) = "ext_" ++ portName ++ "_" ++ show bit
+extensionDeclName (portName, bit) = packId "ext_" <> portName <> packId ("_" ++ show bit)
 
 -- synthetic declaration with the type of the port filled with the given bit
 extensionDecl :: PortBit -> Decl
@@ -180,7 +183,11 @@ literalFor :: Bit -> Expr
 literalFor = Number . (uncurry $ Based 1 True Binary) . bitToVK
 
 pattern PortTag :: Expr
-pattern PortTag = Ident "~~uub~~"
+pattern PortTag <- Ident ((== portTagName) -> True)
+    where PortTag = Ident portTagName
+
+portTagName :: Identifier
+portTagName = packId "~~uub~~"
 
 -- a converted literal which depends on the current port's width
 pattern PortTaggedUU :: Integer -> Integer -> Expr

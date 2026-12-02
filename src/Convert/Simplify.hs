@@ -104,13 +104,14 @@ convertExpr info (Cast (Right c) e) =
 convertExpr info (DimFn f v e) =
     DimFn f v e'
     where e' = convertExpr info $ substitute info e
-convertExpr info (Call (Ident "$clog2") (Args [e] [])) =
+convertExpr info (Call (Ident clog2Fn) (Args [e] []))
+    | clog2Fn == packId "$clog2" =
     if val' == val
         then val
         else val'
     where
         e' = convertExpr info $ substitute info e
-        val = Call (Ident "$clog2") (Args [e'] [])
+        val = Call (Ident clog2Fn) (Args [e'] [])
         val' = simplifyStep val
 convertExpr info (MuxA a cc aa bb) =
     if before == after

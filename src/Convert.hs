@@ -80,7 +80,7 @@ finalPhases _ =
     , Convert.StringType.convert
     ]
 
-mainPhases :: [String] -> Selector -> [Phase]
+mainPhases :: [Identifier] -> Selector -> [Phase]
 mainPhases tops selectExclude =
     [ Convert.BlockDecl.convert
     , selectExclude Job.Logic Convert.Logic.convert
@@ -106,7 +106,7 @@ mainPhases tops selectExclude =
     , selectExclude Job.Succinct Convert.RemoveComments.convert
     ]
 
-initialPhases :: [String] -> Selector -> [Phase]
+initialPhases :: [Identifier] -> Selector -> [Phase]
 initialPhases tops selectExclude =
     [ Convert.ForAsgn.convert
     , Convert.Jump.convert
@@ -132,12 +132,13 @@ initialPhases tops selectExclude =
     ]
 
 convert :: [String] -> FilePath -> [Job.Exclude] -> IOPhase
-convert tops dumpPrefix excludes =
+convert tops' dumpPrefix excludes =
     step "parse"   id      >=>
     step "initial" initial >=>
     loop 1 "main"  main    >=>
     step "final"   final
     where
+        tops = map packId tops'
         final = combine $ finalPhases selectExclude
         main = combine $ mainPhases tops selectExclude
         initial = combine $ initialPhases tops selectExclude

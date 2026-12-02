@@ -1,3 +1,4 @@
+{-# LANGUAGE ViewPatterns #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
  -
@@ -18,6 +19,7 @@ import Convert.ExprUtils (endianCondExpr)
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId, unpackId)
 
 data PartInfo = PartInfo
     { pKind :: PartKW
@@ -80,10 +82,10 @@ disambiguateDescription parts (Part att ext kw lif name ports items) =
         traverseType :: Type -> Type
         traverseType (Alias interfaceName rs) =
             if isInterface interfaceName && not (elem interfaceName typeNames)
-                then InterfaceT interfaceName "" rs
+                then InterfaceT interfaceName (packId "") rs
                 else Alias interfaceName rs
         traverseType orig@(InterfaceT interfaceName _ _) =
-            if null interfaceName || isInterface interfaceName
+            if nullId interfaceName || isInterface interfaceName
                 then orig
                 else error $ "declaration type " ++ show orig ++ " appears to "
                     ++ "refer to an interface that isn't defined"
@@ -112,9 +114,9 @@ genModuleItems (GenModuleItem item : rest) =
 genModuleItems (_ : rest) = genModuleItems rest
 genModuleItems [] = []
 
-topInterfaceError :: String -> String -> a
+topInterfaceError :: Identifier -> String -> a
 topInterfaceError name issue = error $
-    "Specified top module " ++ name ++ " " ++ issue ++ ". Please " ++
+    "Specified top module " ++ unpackId name ++ " " ++ issue ++ ". Please " ++
     "instantiate it somewhere and use that as your top module instead."
 
 convertDescription :: [Identifier] -> PartInfos -> Description -> Description
@@ -122,7 +124,7 @@ convertDescription tops _ (Part _ _ Interface _ name _ _)
     | elem name tops =
         topInterfaceError name "is an interface"
     | otherwise =
-        PackageItem $ Decl $ CommentDecl $ "removed interface: " ++ name
+        PackageItem $ Decl $ CommentDecl $ "removed interface: " ++ unpackId name
 convertDescription tops parts (Part att ext Module lif name ports items) =
     if null $ extractModportInstances name $ PartInfo Module ports items then
         Part att ext Module lif name ports items'
@@ -130,7 +132,7 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
         topInterfaceError name "has interface ports"
     else
         PackageItem $ Decl $ CommentDecl $
-            "removed module with interface ports: " ++ name
+            "removed module with interface ports: " ++ unpackId name
     where
         items' = evalScoper $ scopeModuleItems scoper name items
         scoper = scopeModuleItem traverseDeclM traverseModuleItemM return return
@@ -148,12 +150,12 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
         -- check for module or interface names used as type names
         checkDeclType :: Type -> Identifier -> Scoper a ()
         checkDeclType (Alias typeName _) declName
-            | isNothing (readMaybe declName :: Maybe Int)
+            | isNothing (readMaybe (unpackId declName) :: Maybe Int)
             , Just part <- Map.lookup typeName parts = do
                 maybeType <- lookupElemM typeName
                 when (isNothing maybeType) $ scopedErrorM $
-                    "declaration " ++ declName ++ " uses " ++ show (pKind part)
-                    ++ " name " ++ typeName ++ " where a type name is expected"
+                    "declaration " ++ unpackId declName ++ " uses " ++ show (pKind part)
+                    ++ " name " ++ unpackId typeName ++ " where a type name is expected"
         checkDeclType _ _ = return ()
 
         lookupIntfElem :: Scopes [ModportDecl] -> Expr -> LookupResult [ModportDecl]
@@ -182,9 +184,9 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
                 let unconnected = map fst modportInstances \\
                                     map fst modportBindings
                 if not (null unconnected)
-                    then scopedErrorM $ "instance " ++ instanceName ++ " of "
-                            ++ part ++ " has unconnected interface ports: "
-                            ++ intercalate ", " unconnected
+                    then scopedErrorM $ "instance " ++ unpackId instanceName ++ " of "
+                            ++ unpackId part ++ " has unconnected interface ports: "
+                            ++ intercalate ", " (map unpackId unconnected)
                     else scoper $ Generate $ map GenModuleItem $
                             inlineInstance modports rs modportBindings partItems
                             part instanceName paramBindings portBindings
@@ -278,44 +280,44 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
                 foundModport $ Dot expr modportName
             else if modportInstance /= Nothing then
                 scopedError modports $ "could not resolve modport binding "
-                    ++ show expr ++ " for port " ++ portName ++ " of type "
+                    ++ show expr ++ " for port " ++ unpackId portName ++ " of type "
                     ++ showModportType interfaceName modportName
             else
                 Nothing
             where
                 bindingIsModport = lookupIntfElem modports expr /= Nothing
-                bindingIsBundle = lookupIntfElem modports (Dot expr "") /= Nothing
-                portIsBundle = null modportName
+                bindingIsBundle = lookupIntfElem modports (Dot expr (packId "")) /= Nothing
+                portIsBundle = nullId modportName
                 modportInstance = lookup portName modportInstances
                 (interfaceName, modportName) =
                     case modportInstance of
                         Just x -> x
                         Nothing -> scopedError modports $
                             "can't deduce modport for interface " ++ show expr
-                            ++ " bound to port " ++ portName
+                            ++ " bound to port " ++ unpackId portName
 
                 foundModport modportE =
-                    if (null interfaceName || bInterfaceName == interfaceName)
-                        && (null modportName || bModportName == modportName)
+                    if (nullId interfaceName || bInterfaceName == interfaceName)
+                        && (nullId modportName || bModportName == modportName)
                         then Just (instanceE, qualifyModport modportE)
                         else scopedError modports msg
                     where
                         bModportName =
                             case modportE of
                                 Dot _ x -> x
-                                _ -> ""
+                                _ -> packId ""
                         instanceE = findInstance modportE
                         Just (_, _, InterfaceTypeVal bInterfaceName) =
                             lookupIntfElem modports $ InterfaceTypeKey
                                 (findInstance modportE)
-                        msg = "port " ++ portName ++ " has type "
+                        msg = "port " ++ unpackId portName ++ " has type "
                             ++ showModportType interfaceName modportName
                             ++ ", but the binding " ++ show expr ++ " has type "
                             ++ showModportType bInterfaceName bModportName
 
                 findInstance :: Expr -> Expr
                 findInstance e =
-                    case lookupIntfElem modports (Dot e "") of
+                    case lookupIntfElem modports (Dot e (packId "")) of
                         Nothing -> case e of
                             Bit e' _ -> findInstance e'
                             Dot e' _ -> findInstance e'
@@ -327,15 +329,15 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
                     case lookupIntfElem modports e of
                         Just (accesses, _, _) -> accesses
                         Nothing ->
-                            case lookupIntfElem modports (Dot e "") of
+                            case lookupIntfElem modports (Dot e (packId "")) of
                                 Just (accesses, _, _) -> init accesses
                                 Nothing -> scopedError modports $
                                     "could not find modport " ++ show e
 
         showModportType :: Identifier -> Identifier -> String
-        showModportType "" "" = "generic interface"
-        showModportType intf "" = intf
-        showModportType intf modp = intf ++ '.' : modp
+        showModportType EmptyId EmptyId = "generic interface"
+        showModportType intf EmptyId = unpackId intf
+        showModportType intf modp = unpackId intf ++ '.' : unpackId modp
 
         -- expand a modport binding into a series of expression substitutions
         genSubstitutions :: Scopes [ModportDecl] -> Expr -> Expr -> Expr
@@ -345,7 +347,7 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
             map toPortBinding modportDecls
             where
                 a = lookupIntfElem modports modportE
-                b = lookupIntfElem modports (Dot modportE "")
+                b = lookupIntfElem modports (Dot modportE (packId ""))
                 Just (_, replacements, modportDecls) =
                     if a == Nothing then b else a
                 toPortBinding (_, x, e) = (x', e')
@@ -368,7 +370,7 @@ convertDescription tops parts (Part att ext Module lif name ports items) =
                         tell [(x, info)] >> return decl
                     else
                         scopedErrorM $
-                            "Modport not in port list: " ++ show t ++ " " ++ x
+                            "Modport not in port list: " ++ show t ++ " " ++ unpackId x
                             ++ ". Is this an interface missing a port list?"
                     where
                         maybeInfo = extractModportInfo t
@@ -425,7 +427,7 @@ inlineInstance global ranges modportBindings items partName
         key = shortHash (partName, instanceName, hierarchyPath global)
 
         -- synthetic modports to be collected and removed after inlining
-        bundleModport = Modport "" (impliedModport items)
+        bundleModport = Modport (packId "") (impliedModport items)
         dimensionModport = if not isArray
             then Generate []
             else InstArrEncoded arrayLeft arrayRight
@@ -437,7 +439,7 @@ inlineInstance global ranges modportBindings items partName
                 else "module"
 
         comment = MIPackageItem $ Decl $ CommentDecl $
-            "expanded " ++ inlineKind ++ " instance: " ++ instanceName
+            "expanded " ++ inlineKind ++ " instance: " ++ unpackId instanceName
         portBindings =
             wrapPortBindings $
             map portBindingItem $
@@ -451,7 +453,7 @@ inlineInstance global ranges modportBindings items partName
             if isArray
                 then (\x -> [x]) . wrapInstance blockName
                 else id
-            where blockName = instanceName ++ "_port_bindings"
+            where blockName = instanceName <> packId "_port_bindings"
 
         rewriteItem :: ModuleItem -> ModuleItem
         rewriteItem =
@@ -506,7 +508,7 @@ inlineInstance global ranges modportBindings items partName
         tagLHS :: Scopes () -> LHS -> LHS
         tagLHS scopes lhs
             | lookupElem scopes lhs /= Nothing =
-                LHSDot (renamePartLHS lhs) "@"
+                LHSDot (renamePartLHS lhs) (packId "@")
             | Just portName <- partScopedModportRef $ lhsToExpr lhs =
                 LHSIdent portName
             | otherwise =
@@ -518,7 +520,7 @@ inlineInstance global ranges modportBindings items partName
                 else LHSDot (LHSIdent x) y
         renamePartLHS lhs = traverseSinglyNestedLHSs renamePartLHS lhs
         replaceLHS :: LHS -> LHS
-        replaceLHS (LHSDot lhs "@") = lhs
+        replaceLHS (LHSDot lhs AtId) = lhs
         replaceLHS (LHSDot (LHSBit lhs elt) field) =
             case lookup (LHSDot (LHSBit lhs Tag) field) lhsReplacements of
                 Just resolved -> replaceLHSArrTag elt resolved
@@ -538,7 +540,7 @@ inlineInstance global ranges modportBindings items partName
         tagExpr :: Scopes () -> Expr -> Expr
         tagExpr scopes expr
             | lookupElem scopes expr /= Nothing =
-                Dot (renamePartExpr expr) "@"
+                Dot (renamePartExpr expr) (packId "@")
             | Just portName <- partScopedModportRef expr =
                 Ident portName
             | otherwise =
@@ -550,7 +552,7 @@ inlineInstance global ranges modportBindings items partName
                 else Dot (Ident x) y
         renamePartExpr expr = visitExprsStep renamePartExpr expr
         replaceExpr :: Expr -> Expr
-        replaceExpr (Dot expr "@") = expr
+        replaceExpr (Dot expr AtId) = expr
         replaceExpr (Ident x) =
             case lookup x modportBindings of
                 Just (_, m) -> m
@@ -558,7 +560,7 @@ inlineInstance global ranges modportBindings items partName
         replaceExpr expr =
             replaceExpr' expr
         replaceExpr' :: Expr -> Expr
-        replaceExpr' (Dot expr "@") = expr
+        replaceExpr' (Dot expr AtId) = expr
         replaceExpr' (Dot (Bit expr elt) field) =
             case lookup (Dot (Bit expr Tag) field) exprReplacements of
                 Just resolved -> replaceArrTag (replaceExpr' elt) resolved
@@ -597,10 +599,10 @@ inlineInstance global ranges modportBindings items partName
             where typeMapper = traverseTypeExprs exprMapper
 
         checkErrMsg :: String -> String
-        checkErrMsg exprStr = "inlining instance \"" ++ instanceName
-            ++ "\" of " ++ inlineKind ++ " \"" ++ partName
+        checkErrMsg exprStr = "inlining instance \"" ++ unpackId instanceName
+            ++ "\" of " ++ inlineKind ++ " \"" ++ unpackId partName
             ++ "\" would make expression \"" ++ exprStr ++ "\" used in \""
-            ++ instanceName ++ "\" resolvable when it wasn't previously"
+            ++ unpackId instanceName ++ "\" resolvable when it wasn't previously"
 
         -- unambiguous reference to the current instance
         scopedInstanceRaw = accessesToExpr $ localAccesses global instanceName
@@ -615,7 +617,7 @@ inlineInstance global ranges modportBindings items partName
             if maybeModportBinding == Nothing then
                 Variable d t x a e
             else if makeBindingBaseExpr modportE == Nothing then
-                CommentDecl $ "removed modport instance " ++ x
+                CommentDecl $ "removed modport instance " ++ unpackId x
             else if null modportDims then
                 localparam (modportBaseName x) bindingBaseExpr
             else
@@ -624,7 +626,7 @@ inlineInstance global ranges modportBindings items partName
             where
                 maybeModportBinding = lookup x modportBindings
                 Just (_, modportE) = maybeModportBinding
-                bindingBaseExpr = Ident $ bindingBaseName ++ x
+                bindingBaseExpr = Ident $ bindingBaseName <> x
                 modportDims = a ++ snd (typeRanges t)
                 [modportDim] = modportDims
         removeModportInstance other = other
@@ -647,9 +649,9 @@ inlineInstance global ranges modportBindings items partName
         bindingBaseParams = mapMaybe makeBindingBaseParam modportBindings
         makeBindingBaseParam :: ModportBinding -> Maybe Decl
         makeBindingBaseParam (portName, (_, modportE)) =
-            fmap (localparam $ bindingBaseName ++ portName) $
+            fmap (localparam $ bindingBaseName <> portName) $
                 makeBindingBaseExpr modportE
-        bindingBaseName = "_bbase_" ++ key ++ "_"
+        bindingBaseName = packId ("_bbase_" ++ key ++ "_")
         makeBindingBaseExpr :: Expr -> Maybe Expr
         makeBindingBaseExpr modportE =
             case modportE of
@@ -662,26 +664,26 @@ inlineInstance global ranges modportBindings items partName
         localparam :: Identifier -> Expr -> Decl
         localparam = Param Localparam (Implicit Unspecified [])
 
-        paramTmp = "_param_" ++ key ++ "_"
+        paramTmp = packId ("_param_" ++ key ++ "_")
 
         parameterBinds = map makeParameterBind instanceParams
         makeParameterBind :: ParamBinding -> Decl
         makeParameterBind (x, Left t) =
-            ParamType Localparam (paramTmp ++ x) t
+            ParamType Localparam (paramTmp <> x) t
         makeParameterBind (x, Right e) =
-            Param Localparam UnknownType (paramTmp ++ x) e
+            Param Localparam UnknownType (paramTmp <> x) e
 
         overrideParam :: Decl -> Decl
         overrideParam (Param Parameter t x e) =
             Param Localparam t x $
             case lookup x instanceParams of
                 Nothing -> e
-                Just _  -> Ident $ paramTmp ++ x
+                Just _  -> Ident $ paramTmp <> x
         overrideParam (ParamType Parameter x t) =
             ParamType Localparam x $
             case lookup x instanceParams of
                 Nothing -> t
-                Just _  -> Alias (paramTmp ++ x) []
+                Just _  -> Alias (paramTmp <> x) []
         overrideParam other = other
 
         portBindingItem :: PortBinding -> ModuleItem
@@ -707,7 +709,7 @@ inlineInstance global ranges modportBindings items partName
         findDeclDir :: Identifier -> Direction
         findDeclDir ident =
             case Map.lookup ident declDirs of
-                Nothing -> error $ "could not find decl dir of " ++ ident
+                Nothing -> error $ "could not find decl dir of " ++ unpackId ident
                     ++ " among " ++ show declDirs
                 Just dir -> dir
 
@@ -719,7 +721,7 @@ inlineInstance global ranges modportBindings items partName
                     ++ " output to " ++ show expr ++ " but that can't be an LHS"
 
         -- for instance arrays, a unique identifier to be used as a genvar
-        loopVar = "_arr_" ++ key
+        loopVar = packId ("_arr_" ++ key)
 
         isArray = not $ null ranges
         [arrayRange@(arrayLeft, arrayRight)] = ranges
@@ -744,20 +746,30 @@ inlineInstance global ranges modportBindings items partName
                 step = endianCondExpr arrayRange
                     (UniOp UniSub $ RawNum 1) (RawNum 1)
 
+pattern AtId, PercentId, LId, RId, DeclId, IntfTypeId :: Identifier
+pattern AtId <- ((== packId "@") -> True) where AtId = packId "@"
+pattern PercentId <- ((== packId "%") -> True) where PercentId = packId "%"
+pattern LId <- ((== packId "l") -> True) where LId = packId "l"
+pattern RId <- ((== packId "r") -> True) where RId = packId "r"
+pattern DeclId <- ((== packId "~decl~") -> True) where DeclId = packId "~decl~"
+pattern IntfTypeId <- ((== packId "~interface~type~") -> True) where IntfTypeId = packId "~interface~type~"
+
 -- used for modport array binding offset placeholders
 pattern Tag :: Expr
-pattern Tag = Ident "%"
+pattern Tag <- Ident PercentId where
+    Tag = Ident (packId "%")
 
 modportBaseName :: Identifier -> Identifier
-modportBaseName = (++) "_mbase_"
+modportBaseName = (<>) (packId "_mbase_")
 
 -- the dimensions of interface instance arrays are encoded as synthetic modports
 -- during inlining, enabling subsequent modport bindings to implicitly use the
 -- bounds of the interface instance array when the bounds are unspecified
 pattern InstArrName :: Identifier
-pattern InstArrName = "~instance_array_dimensions~"
+pattern InstArrName <- ((== packId "~instance_array_dimensions~") -> True) where
+    InstArrName = packId "~instance_array_dimensions~"
 pattern InstArrVal :: Expr -> Expr -> [ModportDecl]
-pattern InstArrVal l r = [(Local, "l", l), (Local, "r", r)]
+pattern InstArrVal l r = [(Local, LId, l), (Local, RId, r)]
 pattern InstArrKey :: Expr -> Expr
 pattern InstArrKey expr = Dot (Bit expr (RawNum 0)) InstArrName
 pattern InstArrEncoded :: Expr -> Expr -> ModuleItem
@@ -765,13 +777,14 @@ pattern InstArrEncoded l r = Modport InstArrName (InstArrVal l r)
 
 -- encoding for normal declarations in the current module
 pattern DeclVal :: [ModportDecl]
-pattern DeclVal = [(Local, "~decl~", Nil)]
+pattern DeclVal = [(Local, DeclId, Nil)]
 
 -- encoding for the interface type of an interface instantiation
 pattern InterfaceTypeName :: Identifier
-pattern InterfaceTypeName = "~interface_type~"
+pattern InterfaceTypeName <- ((== packId "~interface_type~") -> True) where
+    InterfaceTypeName = packId "~interface_type~"
 pattern InterfaceTypeVal :: Identifier -> [ModportDecl]
-pattern InterfaceTypeVal x = [(Local, "~interface~type~", Ident x)]
+pattern InterfaceTypeVal x = [(Local, IntfTypeId, Ident x)]
 pattern InterfaceTypeKey :: Expr -> Expr
 pattern InterfaceTypeKey e = Dot e InterfaceTypeName
 pattern InterfaceTypeEncoded :: Identifier -> ModuleItem

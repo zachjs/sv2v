@@ -74,7 +74,7 @@ module Convert.Scoper
     , LookupResult
     ) where
 
-import Control.Monad (join, when)
+import Control.Monad (guard, join, when)
 import Control.Monad.State.Strict
 import Data.Functor ((<&>))
 import Data.List (findIndices, intercalate, isPrefixOf, partition)
@@ -233,13 +233,13 @@ class ScopePath k where
     toTiers :: Scopes a -> k -> [Tier]
 
 instance ScopePath Identifier where
-    toTiers scopes name = sCurrent scopes ++ [Tier name ""]
+    toTiers scopes name = sCurrent scopes ++ [Tier name EmptyId]
 
 instance ScopePath [Access] where
     toTiers _ = map toTier
         where
             toTier :: Access -> Tier
-            toTier (Access x Nil) = Tier x ""
+            toTier (Access x Nil) = Tier x EmptyId
             toTier (Access x iy) = Tier x y
                 where Ident y = iy
 
@@ -253,7 +253,7 @@ setElem :: Monad m => ScopePath k => k -> Maybe a -> ScoperT a m ()
 setElem key maybeElement = do
     s <- get
     let mapping = sMapping s
-    let entry = Entry maybeElement "" Map.empty
+    let entry = Entry maybeElement EmptyId Map.empty
     let mapping' = setScope (toTiers s key) entry mapping
     put $ s { sMapping = mapping' }
 
@@ -296,10 +296,11 @@ directResolve mapping [Access x Nil] = do
     fmap (Map.empty, ) maybeElement
 directResolve _ [_] = Nothing
 directResolve mapping (Access x Nil : rest) = do
-    Entry _ "" subMapping <- Map.lookup x mapping
+    Entry _ EmptyId subMapping <- Map.lookup x mapping
     directResolve subMapping rest
 directResolve mapping (Access x e : rest) = do
-    Entry _ index@(_ : _) subMapping <- Map.lookup x mapping
+    Entry _ index subMapping <- Map.lookup x mapping
+    guard $ not $ nullId index
     (replacements, element) <- directResolve subMapping rest
     let replacements' = Map.insert index e replacements
     Just (replacements', element)
@@ -315,7 +316,7 @@ resolveInScope mapping (Tier x y : rest) accesses = do
     let side = resolveInScope subMapping [] accesses
     let chosen = if isNothing deep then side else deep
     (accesses', replacements, element) <- chosen
-    if null y
+    if nullId y
         then Just (Access x Nil : accesses', replacements, element)
         else do
             let replacements' = Map.insert y (Ident y) replacements
@@ -357,7 +358,7 @@ lookupLocalIdent scopes ident = do
     where accesses = localAccesses scopes ident
 
 toAccess :: Tier -> Access
-toAccess (Tier x "") = Access x Nil
+toAccess (Tier x EmptyId) = Access x Nil
 toAccess (Tier x y) = Access x (Ident y)
 
 lookupLocalIdentM :: Monad m => Identifier -> ScoperT a m (LookupResult a)
@@ -398,9 +399,9 @@ hierarchyPath :: Scopes a -> String
 hierarchyPath = intercalate "." . map tierToStr . sCurrent
     where
         tierToStr :: Tier -> String
-        tierToStr (Tier "" _) = "<unnamed_block>"
-        tierToStr (Tier x "") = x
-        tierToStr (Tier x y) = x ++ '[' : y ++ "]"
+        tierToStr (Tier EmptyId _) = "<unnamed_block>"
+        tierToStr (Tier x EmptyId) = unpackId x
+        tierToStr (Tier x y) = unpackId x ++ '[' : unpackId y ++ "]"
 
 scopedErrorM :: Monad m => String -> ScoperT a m x
 scopedErrorM msg = get >>= flip scopedError msg
@@ -431,7 +432,7 @@ scopeModuleItems
     -> Identifier
     -> MapperM (ScoperT a m) [ModuleItem]
 scopeModuleItems moduleItemMapper topName items = do
-    enterScope topName ""
+    enterScope topName EmptyId
     items' <- mapM moduleItemMapper items
     exitScope
     return items'
@@ -483,7 +484,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
     where
         fullStmtMapper :: Stmt -> ScoperT a m Stmt
         fullStmtMapper (Block kw name decls stmts) = do
-            enterScope name ""
+            enterScope name EmptyId
             decls' <- fmap concat $ mapM declMapper' decls
             stmts' <- mapM fullStmtMapper $ filter (/= Null) stmts
             exitScope
@@ -494,7 +495,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
             injected <- consumeInjectedDecls
             if null injected
                 then traverseSinglyNestedStmtsM fullStmtMapper stmt'
-                else fullStmtMapper $ Block Seq "" injected [stmt']
+                else fullStmtMapper $ Block Seq EmptyId injected [stmt']
 
         declMapper :: Decl -> ScoperT a m Decl
         declMapper decl@(CommentDecl c) =
@@ -543,7 +544,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
                 argIdxDecl (Variable d t _ a e) =
                     if d == Local
                         then Nothing
-                        else Just $ \i -> Variable d t (show i) a e
+                        else Just $ \i -> Variable d t (packId $ show i) a e
                 argIdxDecl Net{} = Nothing
                 argIdxDecl Param{} = Nothing
                 argIdxDecl ParamType{} = Nothing
@@ -576,7 +577,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
         fullModuleItemMapper (MIPackageItem (Function ml t x decls stmts)) = do
             (t', x') <- redirectTFDecl t x
             enterProcedure
-            enterScope x' ""
+            enterScope x' EmptyId
             decls' <- mapTFDecls decls
             stmts' <- mapM fullStmtMapper stmts
             exitScope
@@ -585,7 +586,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
         fullModuleItemMapper (MIPackageItem (Task ml x decls stmts)) = do
             (_, x') <- redirectTFDecl (Implicit Unspecified []) x
             enterProcedure
-            enterScope x' ""
+            enterScope x' EmptyId
             decls' <- mapTFDecls decls
             stmts' <- mapM fullStmtMapper stmts
             exitScope
@@ -659,7 +660,7 @@ scopeModuleItem declMapperRaw moduleItemMapper genItemMapper stmtMapperRaw =
             elseItem' <- fullGenItemMapper elseItem
             return $ GenIf cond thenItem' elseItem'
         scopeGenItemMapper (GenBlock name genItems) = do
-            enterScope name ""
+            enterScope name EmptyId
             genItems' <- fullGenItemBlockMapper genItems
             exitScope
             return $ GenBlock name genItems'

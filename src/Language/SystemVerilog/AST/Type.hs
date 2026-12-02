@@ -28,9 +28,8 @@ module Language.SystemVerilog.AST.Type
 import Text.Printf (printf)
 
 import Language.SystemVerilog.AST.Expr
+import Language.SystemVerilog.AST.Identifier
 import Language.SystemVerilog.AST.ShowHelp
-
-type Identifier = String
 
 type EnumItem = (Identifier, Expr)
 type Field = (Type, Identifier)
@@ -62,14 +61,14 @@ instance Show Type where
     show (IntegerVector kw sg rs) = printf "%s%s%s" (show kw) (showPadBefore sg) (showRanges rs)
     show (IntegerAtom   kw sg   ) = printf "%s%s"   (show kw) (showPadBefore sg)
     show (NonInteger    kw      ) = printf "%s"     (show kw)
-    show (InterfaceT    "" "" rs) = printf "interface%s"   (showRanges rs)
-    show (InterfaceT    xx "" rs) = printf "%s%s"    xx    (showRanges rs)
+    show (InterfaceT    EmptyId EmptyId rs) = printf "interface%s"   (showRanges rs)
+    show (InterfaceT    xx EmptyId rs) = printf "%s%s"    xx    (showRanges rs)
     show (InterfaceT    xx yy rs) = printf "%s.%s%s" xx yy (showRanges rs)
     show (Enum t vals r) = printf "enum %s{%s}%s" tStr (commas $ map showVal vals) (showRanges r)
         where
             tStr = showPad t
             showVal :: EnumItem -> String
-            showVal (x, e) = x ++ (showAssignment e)
+            showVal (x, e) = unpackId x ++ (showAssignment e)
     show (Struct p items r) = printf "struct %s{\n%s\n}%s" (showPad p) (showFields items) (showRanges r)
     show (Union  p items r) = printf  "union %s{\n%s\n}%s" (showPad p) (showFields items) (showRanges r)
     show (TypeOf expr) = printf "type(%s)" (show expr)

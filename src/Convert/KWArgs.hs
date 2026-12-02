@@ -15,6 +15,7 @@ import qualified Data.Map.Strict as Map
 
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier
 
 type TFs = Map.Map Identifier [Identifier]
 
@@ -38,11 +39,11 @@ collectTF _ = return ()
 
 collectTFDecls :: Identifier -> [Decl] -> Writer TFs ()
 collectTFDecls name decls =
-    tell $ Map.singleton name $ filter (not . null) $ map getInput decls
+    tell $ Map.singleton name $ filter (not . nullId) $ map getInput decls
     where
         getInput :: Decl -> Identifier
         getInput (Variable Input _ ident _ _) = ident
-        getInput _ = ""
+        getInput _ = packId ""
 
 convertExpr :: TFs -> Expr -> Expr
 convertExpr tfs (Call expr args) =

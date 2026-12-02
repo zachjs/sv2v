@@ -31,7 +31,7 @@ parseNumber oversizedNumbers =
 -- visual niceties like spaces and underscores
 normalizeNumber :: String -> String
 normalizeNumber = map toLower . filter (not . isPad)
-    where isPad = flip elem "_ \n\t"
+    where isPad = flip elem ("_ \n\t" :: String)
 
 -- truncate the given decimal number literal, if necessary
 validateDecimal :: Bool -> String -> Int -> Bool -> Integer -> (Number, String)

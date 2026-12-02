@@ -3,7 +3,7 @@ module Language.SystemVerilog.AST.Type
     , Type
     ) where
 
-type Identifier = String
+import Language.SystemVerilog.AST.Identifier
 
 data Type
 instance Eq Type

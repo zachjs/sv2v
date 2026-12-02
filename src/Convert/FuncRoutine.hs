@@ -40,10 +40,10 @@ collectFunctionsM _ = return ()
 convertStmt :: Idents -> Stmt -> Stmt
 convertStmt functions (Subroutine (Ident func) args) =
     if Set.member func functions
-        then Block Seq "" [decl] []
+        then Block Seq EmptyId [decl] []
         else Subroutine (Ident func) args
     where
         t = TypeOf e
         e = Call (Ident func) args
-        decl = Variable Local t "sv2v_void" [] e
+        decl = Variable Local t (packId "sv2v_void") [] e
 convertStmt _ other = other

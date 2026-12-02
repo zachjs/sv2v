@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 {-# LANGUAGE FlexibleInstances #-}
 {- sv2v
  - Author: Zachary Snow <zach@zachjs.com>
@@ -18,6 +20,7 @@ import qualified Data.Map.Strict as Map
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, packId, unpackId, nullId, lengthId, mapId, isPrefixOfId)
 
 type Location = [Identifier]
 type Locations = Map.Map Location Int
@@ -84,7 +87,7 @@ traverseStmtM =
     traverseStmtArgsM
 
 traverseStmtArgsM :: Stmt -> ST Stmt
-traverseStmtArgsM stmt@(Subroutine (Ident ('$' : _)) _) =
+traverseStmtArgsM stmt@(Subroutine (Ident (unpackId -> '$' : _)) _) =
     return stmt
 traverseStmtArgsM stmt@(Subroutine _ (Args args [])) =
     mapM_ flatUsageM args >> return stmt

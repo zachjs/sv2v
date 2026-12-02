@@ -63,7 +63,7 @@ convertStmt stmt =
 
 -- helper for creating simple blocks
 block :: [Stmt] -> Stmt
-block = Block Seq "" []
+block = Block Seq EmptyId []
 
 -- add statements before the loop guard is checked
 injectLoopIter :: [Stmt] -> Stmt -> Stmt

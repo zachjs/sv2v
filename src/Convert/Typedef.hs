@@ -14,6 +14,7 @@ import Control.Monad ((>=>))
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions $ evalScoper . scopeModule scoper
@@ -110,8 +111,8 @@ traverseDeclM decl = do
             traverseTypeM t >>= scopeType >>= insertElem x . Type
             return $ case t of
                 Enum{} -> ParamType Localparam tmpX t
-                _ -> CommentDecl $ "removed localparam type " ++ x
-            where tmpX = "_sv2v_keep_enum_for_params"
+                _ -> CommentDecl $ "removed localparam type " ++ unpackId x
+            where tmpX = packId "_sv2v_keep_enum_for_params"
         ParamType Parameter x _ ->
             insertElem x Pending >> return decl'
         CommentDecl{} -> return decl'

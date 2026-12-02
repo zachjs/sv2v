@@ -17,6 +17,7 @@ import Language.SystemVerilog.AST.ShowHelp
 import Language.SystemVerilog.AST.Expr (Expr)
 import Language.SystemVerilog.AST.Op (AsgnOp)
 import Language.SystemVerilog.AST.Type (Identifier)
+import Language.SystemVerilog.AST.Identifier (pattern EmptyId, nullId, packId, unpackId)
 import {-# SOURCE #-} Language.SystemVerilog.AST.ModuleItem (ModuleItem)
 
 data GenItem
@@ -49,13 +50,13 @@ instance Show GenItem where
 showBareBlock :: GenItem -> String
 showBareBlock (GenBlock x i) =
     printf "begin%s\n%s\nend"
-        (if null x then "" else " : " ++ x)
+        (if nullId x then "" else " : " ++ unpackId x)
         (indent $ show i)
 showBareBlock item = show item
 
 showBlockedBranch :: GenItem -> String
 showBlockedBranch genItem@GenBlock{} = showBareBlock genItem
-showBlockedBranch genItem = showBareBlock $ GenBlock "" [genItem]
+showBlockedBranch genItem = showBareBlock $ GenBlock EmptyId [genItem]
 
 type GenCase = ([Expr], GenItem)
 

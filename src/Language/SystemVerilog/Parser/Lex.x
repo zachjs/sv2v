@@ -17,7 +17,10 @@ module Language.SystemVerilog.Parser.Lex
 import Control.Monad.Except
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
+import qualified Data.Text as T
+import GHC.Conc (par)
 import qualified Data.Vector as Vector
+import qualified Data.Vector.Unboxed as VU
 
 import Language.SystemVerilog.Parser.Keywords (specMap)
 import Language.SystemVerilog.Parser.Preprocess (Contents)
@@ -475,15 +478,76 @@ tokens :-
     .                  { tok Unknown }
 
 {
--- lexer entrypoint
+-- lexer entrypoint; the input is split into chunks at points where the lexer
+-- is known to be in its initial state, and the chunks are lexed in parallel
 lexStr :: Contents -> Except String [Token]
 lexStr contents =
-    postProcess [] tokens
+    postProcess [] $ concat $ sparkAll $ map lexChunk $ chunkContents contents
     where
-        (chars, positions) = unzip contents
+        sparkAll xs = foldr (\x rest -> forceTokens x `par` rest) xs xs
+        forceTokens = foldr (\t rest -> tokenName t `seq`
+            length (tokenString t) `seq` rest) ()
+
+-- lexes a section of the input, with positions determined by the section's runs
+lexChunk :: Contents -> [Token]
+lexChunk contents =
+    map (\tkf -> tkf positionsVec) tokensRaw
+    where
+        chars = concatMap (T.unpack . snd) contents
         tokensRaw = alexScanTokens chars
-        positionsVec = Vector.fromList positions
-        tokens = map (\tkf -> tkf positionsVec) tokensRaw
+        starts = VU.fromList $ scanl (+) 0 $ map (T.length . snd) contents
+        runPositions = Vector.fromList $ map fst contents
+        positionsVec = (starts, runPositions)
+
+-- the minimum number of runs in a chunk of input
+chunkRuns :: Int
+chunkRuns = 100000
+
+-- splits the input into chunks which can be lexed independently: chunks only
+-- start at the beginning of a line which cannot be within a block comment or
+-- a string literal. This errs on the side of fewer chunks.
+chunkContents :: Contents -> [Contents]
+chunkContents = go False 0 []
+    where
+        go :: Bool -> Int -> Contents -> Contents -> [Contents]
+        go _ _ acc [] = [reverse acc | not (null acc)]
+        go inBlock n acc (run@(_, txt) : rest)
+            | splittable && n >= chunkRuns =
+                reverse acc' : go inBlock' 0 [] rest
+            | otherwise = go inBlock' (n + 1) acc' rest
+            where
+                acc' = run : acc
+                endsLine = not (T.null txt) && T.last txt == '\n'
+                continued = T.isSuffixOf (T.pack "\\\n") txt
+                inBlock' = blockStateAfter inBlock txt
+                splittable = endsLine && not inBlock' && not continued
+
+-- whether a block comment may be open after the given text
+blockStateAfter :: Bool -> T.Text -> Bool
+blockStateAfter inBlock txt
+    | hasOpen && hasClose = afterOpen < afterClose
+    | hasOpen = True
+    | hasClose = False
+    | otherwise = inBlock
+    where
+        hasOpen = T.isInfixOf (T.pack "/*") txt
+        hasClose = T.isInfixOf (T.pack "*/") txt
+        afterOpen = T.length $ snd $ T.breakOnEnd (T.pack "/*") txt
+        afterClose = T.length $ snd $ T.breakOnEnd (T.pack "*/") txt
+
+-- finds the position of the character at the given offset in the lexer input
+positionAt :: (VU.Vector Int, Vector.Vector Position) -> Int -> Position
+positionAt (starts, runPositions) charPos = Position f l (c + charPos - start)
+    where
+        idx = search 0 (VU.length starts - 1)
+        start = starts VU.! idx
+        Position f l c = runPositions Vector.! idx
+        -- largest index whose start offset is at most charPos
+        search lo hi
+            | lo >= hi = lo
+            | starts VU.! mid <= charPos = search mid hi
+            | otherwise = search lo (mid - 1)
+            where mid = (lo + hi + 1) `div` 2
 
 -- process begin/end keywords directives
 postProcess :: [Set.Set TokenName] -> [Token] -> Except String [Token]
@@ -523,8 +587,8 @@ postProcess stack (t : ts) = do
                 then Token Id_simple ('_' : str) pos
                 else t
 
-tok :: TokenName -> AlexPosn -> String -> Vector.Vector Position -> Token
+tok :: TokenName -> AlexPosn -> String -> (VU.Vector Int, Vector.Vector Position) -> Token
 tok tokId (AlexPn charPos _ _) tokStr positions =
     Token tokId tokStr tokPos
-    where tokPos = positions Vector.! charPos
+    where tokPos = positionAt positions charPos
 }

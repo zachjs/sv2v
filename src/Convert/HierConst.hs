@@ -25,6 +25,7 @@ import qualified Data.Map.Strict as Map
 import Convert.Scoper
 import Convert.Traverse
 import Language.SystemVerilog.AST
+import Language.SystemVerilog.AST.Identifier (packId)
 
 convert :: [AST] -> [AST]
 convert = map $ traverseDescriptions convertDescription
@@ -58,7 +59,7 @@ expandParam shadowed (MIPackageItem (Decl param@(Param Parameter _ x _))) =
 expandParam _ item = item
 
 prefix :: Identifier -> Identifier
-prefix = (++) "_sv2v_disambiguate_"
+prefix = (<>) (packId "_sv2v_disambiguate_")
 
 data Hier
     = HierParam Bool
